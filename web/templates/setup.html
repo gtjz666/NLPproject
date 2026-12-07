@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>连接 DeepSeek · RAG 学习助手</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#17212b;font:16px/1.7 "Microsoft YaHei",sans-serif}
+    main{max-width:580px;margin:8vh auto;padding:32px;background:white;border:1px solid #e2e7ed;border-radius:16px}
+    h1{font-size:26px;margin:0 0 12px}p{color:#586574}label{display:block;margin:18px 0 6px;font-weight:600}
+    input{width:100%;padding:12px;border:1px solid #bac5d1;border-radius:8px;font:inherit}
+    button,a.primary{display:inline-block;background:#225be2;color:white;padding:12px 20px;border:0;border-radius:8px;font:inherit;cursor:pointer;text-decoration:none;margin-top:20px}
+    button:disabled{opacity:.5}small{display:block;color:#687687;margin-top:6px}#result{white-space:pre-wrap;margin-top:18px}a{color:#225be2}
+  </style>
+</head>
+<body><main>
+  <h1>连接 DeepSeek</h1>
+  <p>密钥只需在这里输入一次，保存在本机项目的 .env 文件中。连接测试会向 DeepSeek 官方接口验证密钥，不生成聊天回答。</p>
+  <form id="connectionForm">
+    <label for="endpoint">接口地址</label>
+    <input id="endpoint" value="https://api.deepseek.com" readonly>
+    <label for="apiKey">API Key</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="在本机粘贴新创建的密钥" required minlength="10" maxlength="512">
+    <label for="model">对话模型</label>
+    <input id="model" value="deepseek-flash" required maxlength="120">
+    <small>课程资料检索使用本地中文 Embedding，无需其他平台密钥。图表入库已关闭。</small>
+    <button id="save" type="submit">保存并测试连接</button>
+  </form>
+  <div id="result" role="status" aria-live="polite"></div>
+  <a id="enter" class="primary" href="/" hidden style="display:none">进入学习助手</a>
+  <p><a href="/">先查看学习助手界面</a></p>
+</main><script>
+const form=document.getElementById('connectionForm'), result=document.getElementById('result'), save=document.getElementById('save'), key=document.getElementById('apiKey');
+fetch('/api/setup/status').then(r=>r.json()).then(s=>{if(s.configured){result.textContent='本机已有密钥配置，可直接进入学习助手；需要更换时重新填写。';document.getElementById('enter').style.display='inline-block';}}).catch(()=>{});
+form.addEventListener('submit',async event=>{
+  event.preventDefault();save.disabled=true;result.textContent='正在连接 DeepSeek…';
+  try{
+    const response=await fetch('/api/setup/deepseek',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key.value.trim(),model:document.getElementById('model').value.trim()})});
+    const data=await response.json();
+    if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'请检查输入后重试。');
+    key.value='';result.textContent=data.message;document.getElementById('enter').style.display='inline-block';
+  }catch(error){result.textContent=error.message;}finally{save.disabled=false;}
+});
+</script></body></html>

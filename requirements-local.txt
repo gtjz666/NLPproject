@@ -1,0 +1,2 @@
+# Optional CPU embedding runtime; no paid embedding API or Ollama needed.
+fastembed>=0.9.1,<1

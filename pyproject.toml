@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-study-assistant"
+version = "1.0.0"
+description = "RAG 学习助手 - 基于大语言模型的检索增强生成学习助手"
+requires-python = ">=3.10"
+dependencies = [
+    "python-dotenv>=1.0",
+    "google-generativeai>=0.8.0",
+    "anthropic>=0.40.0",
+    "openai>=1.50.0",
+    "chromadb>=1.5.5",
+    "filelock>=3.12",
+    "PyMuPDF>=1.24.0",
+    "python-docx>=1.1.0",
+    "fastapi>=0.115.0",
+    "anyio>=3.6.2",
+    "uvicorn>=0.30.0",
+    "jinja2>=3.1.0",
+    "python-multipart>=0.0.9",
+    "httpx>=0.28.0",
+]
+
+[project.optional-dependencies]
+local = ["fastembed>=0.9.1,<1"]
+
+[tool.pyright]
+extraPaths = ["./"]
+
+[tool.setuptools]
+py-modules = ["atomic_file", "config", "main"]
+
+[tool.setuptools.packages.find]
+include = ["agent*", "providers*", "knowledge_base*", "retrieval*", "web*"]

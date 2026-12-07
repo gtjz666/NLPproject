@@ -1,0 +1,775 @@
+:root {
+  --bg: #f7f7f5;
+  --panel: #ffffff;
+  --text: #1f2328;
+  --muted: #687076;
+  --border: #deded8;
+  --accent: #177a66;
+  --accent-hover: #126653;
+  --danger: #b42318;
+  --message-user: #e9f5f1;
+  --message-ai: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+  font-size: 14px;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+button,
+textarea,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  /* 固定到视口高度，让侧栏和聊天区各自在内部滚动；
+     这样滚消息时左侧的状态/控件区不会跟着跑上去。 */
+  height: 100vh;
+  /* 防止任何 grid item 的 min-content 把整个 shell 撑高出一屏。 */
+  overflow: hidden;
+}
+
+.sidebar {
+  border-right: 1px solid var(--border);
+  background: #fbfbfa;
+  padding: 18px 14px;
+  /* grid item 默认 min-height: auto，会被内容撑开导致 overflow 失效；
+     强制锁到 0 让 overflow-y: auto 生效。 */
+  min-height: 0;
+  height: 100%;
+  /* 控件多于一屏时（状态 + 策略 + 滑块 + 记忆 + 知识库）让侧栏自己滚， */
+  /* 而不是把整个页面顶起来。 */
+  overflow-y: auto;
+}
+
+.brand {
+  padding: 4px 4px 18px;
+}
+
+.brand-title {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.brand-subtitle {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.panel {
+  border-top: 1px solid var(--border);
+  padding: 14px 4px;
+}
+
+.panel-title {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.collapsible-panel {
+  padding-top: 0;
+}
+
+.panel-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.panel-summary::-webkit-details-marker {
+  display: none;
+}
+
+.summary-icon {
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.collapsible-panel[open] .summary-icon {
+  transform: rotate(90deg);
+}
+
+.status-text,
+.job-status {
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.error-list {
+  margin-top: 8px;
+  color: var(--danger);
+  line-height: 1.5;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.switch-row:last-child {
+  margin-bottom: 0;
+}
+
+.segmented-control {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.segmented-control label {
+  min-width: 0;
+}
+
+.segmented-control input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented-control span {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 8px 6px;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.segmented-control input:checked + span {
+  border-color: var(--accent);
+  background: var(--message-user);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.segmented-control input:disabled + span {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.threshold-row {
+  margin-top: 12px;
+}
+
+.threshold-row-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.threshold-row-header label {
+  color: var(--text);
+}
+
+.threshold-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.threshold-row-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  gap: 8px;
+  align-items: center;
+}
+
+.threshold-row-controls input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.threshold-row-controls input[type="number"] {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 6px 8px;
+  color: var(--text);
+  text-align: right;
+  outline: none;
+}
+
+.threshold-row-controls input[type="number"]:focus {
+  border-color: var(--accent);
+}
+
+.threshold-row-controls input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.knowledge-tools {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.assistant-panel,
+#assistantNameForm:not([hidden]) {
+  display: grid;
+  gap: 8px;
+}
+
+.sidebar-field {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
+
+.file-input {
+  width: 100%;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 7px 8px;
+}
+
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.file-meta {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.icon-button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.icon-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.secondary-button {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 8px 10px;
+}
+
+.secondary-button:hover:not(:disabled) {
+  border-color: #c7c7c0;
+  background: #f5f5f2;
+}
+
+.danger-button {
+  color: var(--danger);
+}
+
+.memory-status,
+.memory-content,
+.memory-draft-list {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-section-title {
+  margin-top: 12px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.memory-content,
+.memory-draft-list {
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.memory-draft-list {
+  display: grid;
+  gap: 8px;
+}
+
+.memory-draft-item {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 8px;
+}
+
+.memory-draft-meta {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.memory-draft-content {
+  margin-top: 3px;
+  color: var(--text);
+}
+
+.memory-draft-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.compact-button {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.job-status {
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  font-size: 12px;
+}
+
+.job-status:empty {
+  display: none;
+}
+
+.job-summary {
+  margin-bottom: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.job-log {
+  display: grid;
+  gap: 3px;
+}
+
+.job-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-pane {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  /* 同 sidebar：避免被消息区内容撑高，让 .messages 的 overflow-y 真正生效。 */
+  min-height: 0;
+  height: 100%;
+}
+
+.messages {
+  overflow-y: auto;
+  padding: 28px max(24px, 12vw) 18px;
+}
+
+.empty-state {
+  margin: 18vh auto 0;
+  max-width: 520px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-title {
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 650;
+}
+
+.empty-subtitle {
+  margin-top: 8px;
+}
+
+.message {
+  max-width: 760px;
+  margin: 0 auto 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--message-ai);
+  padding: 14px 16px;
+  line-height: 1.65;
+  white-space: normal;
+}
+
+.message.user {
+  background: var(--message-user);
+}
+
+.message-meta {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.message-body {
+  overflow-wrap: anywhere;
+}
+
+.message.user .message-body {
+  white-space: pre-wrap;
+}
+
+.message-body > :first-child {
+  margin-top: 0;
+}
+
+.message-body > :last-child {
+  margin-bottom: 0;
+}
+
+.message-body p {
+  margin: 0.45em 0;
+}
+
+.message-body h1,
+.message-body h2,
+.message-body h3,
+.message-body h4,
+.message-body h5,
+.message-body h6 {
+  margin: 0.8em 0 0.35em;
+  line-height: 1.35;
+  font-weight: 650;
+}
+
+.message-body h1 {
+  font-size: 1.35em;
+}
+
+.message-body h2 {
+  font-size: 1.2em;
+}
+
+.message-body h3,
+.message-body h4,
+.message-body h5,
+.message-body h6 {
+  font-size: 1.08em;
+}
+
+.message-body ul,
+.message-body ol {
+  margin: 0.45em 0;
+  padding-left: 1.35em;
+}
+
+.message-body li {
+  margin: 0.18em 0;
+}
+
+.message-body blockquote {
+  margin: 0.55em 0;
+  border-left: 3px solid var(--border);
+  padding: 0.1em 0 0.1em 0.8em;
+  color: var(--muted);
+}
+
+.message-body code {
+  border-radius: 4px;
+  background: #f1f1ee;
+  padding: 0.12em 0.3em;
+  font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+  font-size: 0.92em;
+}
+
+.message-body pre {
+  overflow-x: auto;
+  margin: 0.65em 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #f1f1ee;
+  padding: 10px 12px;
+}
+
+.message-body pre code {
+  display: block;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  white-space: pre;
+}
+
+.message-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0.7em 0;
+  border-collapse: collapse;
+}
+
+.message-body th,
+.message-body td {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+
+.message-body th {
+  background: #f5f5f2;
+  font-weight: 650;
+}
+
+.message-body a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.message-body .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.7em 0;
+  padding-bottom: 2px;
+}
+
+.message-body .katex {
+  font-size: 1.02em;
+}
+
+.message-status {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.message-status.warn {
+  color: var(--danger);
+}
+
+.message-citations {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.message-citations-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.message-citations-list {
+  display: grid;
+  gap: 3px;
+}
+
+.message-citation {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.message-citation-thumb {
+  flex-shrink: 0;
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  width: 64px;
+  height: 48px;
+  background: #ececea;
+}
+
+.message-citation-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 82px;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  background: rgba(247, 247, 245, 0.96);
+  padding: 14px max(24px, 12vw);
+}
+
+.chat-image-list {
+  grid-column: 1 / -1;
+  display: none;
+  gap: 8px;
+}
+
+.chat-image-list.has-images {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.chat-image-chip {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  max-width: 260px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 5px;
+}
+
+.chat-image-chip img {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: #ececea;
+}
+
+.chat-image-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.attach-button {
+  align-self: stretch;
+}
+
+#messageInput {
+  min-height: 44px;
+  max-height: 160px;
+  resize: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 11px 12px;
+  line-height: 1.5;
+  outline: none;
+}
+
+#messageInput:focus {
+  border-color: var(--accent);
+}
+
+#sendButton {
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+#sendButton:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+@media (max-width: 820px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+    /* 窄屏单列布局下，让 body 自然滚动；侧栏不再常驻可见。 */
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    overflow-y: visible;
+  }
+
+  .messages,
+  .composer {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .composer {
+    grid-template-columns: 64px minmax(0, 1fr) 70px;
+  }
+}

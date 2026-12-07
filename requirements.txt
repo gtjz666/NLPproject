@@ -1,0 +1,23 @@
+# RAG 学习助手依赖
+
+# 模型提供商
+python-dotenv>=1.0            # 本地 .env 配置
+google-generativeai>=0.8.0    # Google Gemini
+anthropic>=0.40.0             # Anthropic Claude
+openai>=1.50.0                # OpenAI 兼容
+
+# 向量数据库
+chromadb>=1.5.5               # ChromaDB
+filelock>=3.12                # 跨进程索引构建和发布锁
+
+# 文档解析
+PyMuPDF>=1.24.0               # PDF 解析
+python-docx>=1.1.0            # Word 解析（可选）
+
+# Web UI
+fastapi>=0.115.0              # Web API
+anyio>=3.6.2                  # 聊天工作线程与并发限制
+uvicorn>=0.30.0               # ASGI 服务
+jinja2>=3.1.0                 # 页面模板
+python-multipart>=0.0.9       # 表单/上传支持
+httpx>=0.28.0                 # Web API 测试客户端

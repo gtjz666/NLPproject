@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RAG 学习助手</title>
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="/static/styles.css?v={{ asset_version }}">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-title">RAG 学习助手</div>
+        <div class="brand-subtitle">本地知识库问答</div>
+        <a href="/setup">连接 DeepSeek</a>
+      </div>
+
+      <section class="panel assistant-panel">
+        <label class="panel-title" for="assistantSelect">学习助手</label>
+        <select id="assistantSelect" class="sidebar-field">
+          {% for id, name in assistants.items() %}
+          <option value="{{ id }}"{% if id == assistant_id %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        <div class="button-row">
+          <button id="newAssistantButton" class="secondary-button" type="button">新建助手</button>
+          <button id="renameAssistantButton" class="secondary-button" type="button">重命名</button>
+        </div>
+        <form id="assistantNameForm" hidden>
+          <label for="assistantName">助手名称</label>
+          <input id="assistantName" class="sidebar-field" type="text" maxlength="40" required>
+          <div class="button-row">
+            <button id="saveAssistantButton" class="secondary-button" type="submit">保存</button>
+            <button id="cancelAssistantButton" class="secondary-button" type="button">取消</button>
+          </div>
+          <div id="assistantError" class="error-list" role="alert"></div>
+        </form>
+      </section>
+
+      <details id="knowledgePanel" class="panel collapsible-panel" open>
+        <summary class="panel-summary">
+          <span>知识库</span>
+          <span class="summary-icon" aria-hidden="true">›</span>
+        </summary>
+        <div class="knowledge-tools">
+          <input id="kbFileInput" class="file-input" type="file" multiple accept=".pdf,.txt,.docx">
+          <label for="kbUploadMode">上传方式</label>
+          <select id="kbUploadMode" class="sidebar-field">
+            <option value="append">追加资料（同名覆盖）</option>
+            <option value="replace">替换此助手全部资料</option>
+          </select>
+          <button id="uploadFilesButton" class="secondary-button" type="button">上传并建库</button>
+        </div>
+        <div id="fileList" class="file-list">加载资料列表...</div>
+        <label class="switch-row">
+          <input id="extractFiguresToggle" type="checkbox">
+          <span>构建时抽取图表（需配置 mimo / OpenAI 兼容 VLM）</span>
+        </label>
+        <div class="button-row">
+          <button id="incrementalBuildButton" class="secondary-button" type="button">增量构建</button>
+          <button id="fullBuildButton" class="secondary-button" type="button">全量重建</button>
+        </div>
+        <div id="jobStatus" class="job-status" aria-live="polite"></div>
+      </details>
+
+      <section class="panel">
+        <div class="panel-title">状态</div>
+        <div id="statusText" class="status-text">加载中...</div>
+        <div id="statusErrors" class="error-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">会话</div>
+        <label class="switch-row">
+          <input id="ragToggle" type="checkbox" checked>
+          <span>启用 RAG</span>
+        </label>
+        <label class="switch-row" title="开启时参考近期问答和较早对话的压缩记录。关闭会清除当前会话的上下文。">
+          <input id="memoryToggle" type="checkbox" disabled>
+          <span>连续对话</span>
+        </label>
+        <button id="resetButton" class="secondary-button" type="button">重置对话</button>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">回答策略</div>
+        <div class="segmented-control" role="group" aria-label="盲区策略">
+          <label>
+            <input id="advisoryMode" name="lowConfidenceMode" type="radio" value="advisory">
+            <span>通用回答</span>
+          </label>
+          <label>
+            <input id="strictMode" name="lowConfidenceMode" type="radio" value="strict">
+            <span>严格未命中</span>
+          </label>
+        </div>
+        <div class="threshold-row">
+          <div class="threshold-row-header">
+            <label for="thresholdNumber">相关度阈值</label>
+            <span id="thresholdHint" class="threshold-hint" aria-live="polite"></span>
+          </div>
+          <div class="threshold-row-controls">
+            <input id="thresholdSlider" type="range" min="0" max="1" step="0.01" value="0.7">
+            <input id="thresholdNumber" type="number" min="0" max="1" step="0.01" value="0.7" inputmode="decimal">
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">检索增强</div>
+        <label class="switch-row">
+          <input id="rerankToggle" type="checkbox">
+          <span>LLM 重排</span>
+        </label>
+      </section>
+
+      <details id="memoryPanel" class="panel collapsible-panel">
+        <summary class="panel-summary">
+          <span>记忆</span>
+          <span class="summary-icon" aria-hidden="true">›</span>
+        </summary>
+        <button id="clearMemoryButton" class="secondary-button danger-button" type="button">清空 memory</button>
+        <div id="memoryStatus" class="memory-status" aria-live="polite"></div>
+        <div class="memory-section-title">已确认记忆</div>
+        <div id="memoryContent" class="memory-content">展开后加载长期记忆...</div>
+        <div class="memory-section-title">待确认草稿</div>
+        <div id="memoryDraftList" class="memory-draft-list">展开后加载草稿...</div>
+      </details>
+
+    </aside>
+
+    <main class="chat-pane">
+      <div id="messages" class="messages">
+        <div class="empty-state">
+          <div class="empty-title">开始提问</div>
+          <div class="empty-subtitle">简洁模式，专注回答和检索状态。</div>
+        </div>
+      </div>
+
+      <form id="chatForm" class="composer">
+        <div id="chatImageList" class="chat-image-list"></div>
+        <input id="chatImageInput" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden>
+        <button id="chatImageButton" class="secondary-button attach-button" type="button">图片</button>
+        <textarea id="messageInput" rows="1" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea>
+        <button id="sendButton" type="submit">发送</button>
+      </form>
+    </main>
+  </div>
+  <script src="/static/vendor/marked/marked.min.js?v={{ asset_version }}"></script>
+  <script src="/static/vendor/dompurify/purify.min.js?v={{ asset_version }}"></script>
+  <script src="/static/vendor/katex/katex.min.js?v={{ asset_version }}"></script>
+  <script src="/static/vendor/katex/auto-render.min.js?v={{ asset_version }}"></script>
+  <script src="/static/app.js?v={{ asset_version }}"></script>
+</body>
+</html>
