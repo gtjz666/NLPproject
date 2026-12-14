@@ -37,6 +37,7 @@ from config import (
 )
 from knowledge_base.build_kb import build_knowledge_base
 from web.assistants import AssistantCatalog, AssistantSession, DEFAULT_ASSISTANT
+from web.library import library_router
 
 BASE_DIR = Path(__file__).resolve().parent
 SUPPORTED_KB_EXTENSIONS = {".pdf", ".txt", ".docx"}
@@ -52,7 +53,7 @@ MAX_CHAT_IMAGE_BYTES = 8 * 1024 * 1024
 # 单个知识库文件大小上限：默认 200 MB。本地教材 PDF 一般不会超过这个量级，
 # 上限既能拦截误传，也避免一直阻塞写入而前端没有反馈。
 MAX_KB_FILE_BYTES = 200 * 1024 * 1024
-ASSET_VERSION = "20261207-assistants"
+ASSET_VERSION = "20261214-library"
 logger = logging.getLogger(__name__)
 
 
@@ -93,6 +94,8 @@ class WebState(AssistantSession):
     def __init__(self):
         super().__init__()
         self.agent_lock = threading.Lock()
+        self.library_lock = threading.Lock()
+        self.library_agent = None
         self.catalog_lock = threading.Lock()
         self.assistants: dict[str, AssistantSession] = {}
         self.jobs: dict[str, BuildJob] = {}
@@ -101,6 +104,7 @@ class WebState(AssistantSession):
     def reset_agents(self):
         with self.catalog_lock:
             self.agent = None
+            self.library_agent = None
             for assistant in self.assistants.values():
                 assistant.agent = None
 
@@ -112,6 +116,7 @@ from web.local_setup import setup_router
 
 app.include_router(setup_router(state))
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+app.include_router(library_router(state, templates, ASSET_VERSION))
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 # 把 VLM 生成的缩略图目录挂出去，让前端的 citation 能直接 <img src> 引用。
@@ -128,7 +133,7 @@ app.mount(
 @app.middleware("http")
 async def add_local_asset_cache_headers(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if request.url.path in {"/", "/library"} or request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache, max-age=0"
     return response
 

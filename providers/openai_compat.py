@@ -75,6 +75,30 @@ class OpenAIProvider(BaseLLMProvider):
         )
         return response.choices[0].message.content
 
+    def chat_with_tools(self, messages: list[dict], tools: list[dict], *, allow_calls=True) -> dict:
+        """Return a replayable assistant message from the native tool protocol."""
+        client = self.client.with_options(timeout=30, max_retries=0)
+        response = client.chat.completions.create(
+            model=self.model_name,
+            messages=messages,
+            tools=tools,
+            tool_choice="auto" if allow_calls else "none",
+        )
+        if not response.choices:
+            raise ValueError("模型没有返回对话结果。")
+        message = response.choices[0].message
+        payload = {"role": "assistant", "content": message.content}
+        if message.tool_calls:
+            payload["tool_calls"] = [
+                {"id": call.id, "type": "function",
+                 "function": {"name": call.function.name, "arguments": call.function.arguments}}
+                for call in message.tool_calls
+            ]
+        reasoning = getattr(message, "reasoning_content", None)
+        if reasoning is not None:
+            payload["reasoning_content"] = reasoning
+        return payload
+
     def embed(self, texts: list[str], **kwargs) -> list[list[float]]:
         """
         批量文本向量化
