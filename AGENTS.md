@@ -1,6 +1,6 @@
 # 项目协作说明
 
-- 在仓库根目录安装 `requirements.txt`。使用本地向量模型时安装 `requirements-local.txt`。
+- 在仓库根目录使用 Windows 本机 Python。通过 `python -X utf8 -m pip install --user -r requirements.txt` 安装依赖。使用本地向量模型时按同样方式安装 `requirements-local.txt`。
 - Web 入口为 `python -m uvicorn web.app:app --host 127.0.0.1 --port 8000`。命令行入口为 `python main.py`。
 - 修改软件后运行 `python -m unittest discover -s tests`。改动资料入库或检索时，检查学习助手之间的文件和索引隔离。
 

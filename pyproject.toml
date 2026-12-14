@@ -35,3 +35,6 @@ py-modules = ["atomic_file", "config", "main"]
 
 [tool.setuptools.packages.find]
 include = ["agent*", "providers*", "knowledge_base*", "retrieval*", "web*"]
+
+[tool.setuptools.package-data]
+"agent.library" = ["seats.json"]

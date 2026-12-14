@@ -20,6 +20,11 @@
 - 连续对话：默认保留最近 16 轮完整问答，并自动将更早的问答合并为一段上下文，供普通问答和 RAG 使用。
 - 长期记忆文档：使用本地私有 `data/memory/memory.md` 保存已确认学习档案，并自动生成待确认草稿。
 - Web UI：提供简洁的本地聊天界面、助手回答 Markdown/LaTeX 渲染、RAG 开关、会话重置、资料上传和知识库构建入口。
+- 图书馆助手：从首页进入独立会话，用原生 Function Calling 查询两馆的模拟开放信息和可预约座位。每轮可展开工具参数与结果。
+
+## 图书馆座位查询验收
+
+本机启动、演示提问、实测轨迹和评分见[图书馆座位查询 Agent 运行与验收](docs/图书馆座位查询Agent_运行与验收.md)。
 
 ## 项目结构
 
@@ -49,42 +54,16 @@ myAgent/
 `OPENAI_MODEL=deepseek-flash`；网页 `/setup` 提供仅用于 DeepSeek 官方接口的
 密钥输入和连接测试，密钥保存在本机 `.env`，不会返回给前端状态接口。
 
-本地向量化依赖使用 `pip install -r requirements-local.txt` 安装。
+本地向量化依赖使用 `python -X utf8 -m pip install --user -r requirements-local.txt` 安装。
 设置 `EMBEDDING_PROVIDER=local`、`LOCAL_EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`
 及 `LOCAL_EMBEDDING_CACHE`。模型应预先下载到该缓存目录；运行时仅加载本地文件，
 使用 CPU 推理，不调用付费 Embedding API。更换模型后需重建原知识库。
 测试配置关闭图表入库、重排、连续对话和长期记忆，并使用严格未命中策略。
 
-推荐使用 Python 3.10 及以上版本。
-
-```bash
-python -m venv .venv
-```
-
-Windows CMD:
-
-```bat
-.venv\Scripts\activate.bat
-```
-
-Windows PowerShell:
+使用本机 Python 3.10 或更高版本。在仓库根目录执行：
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-本机如果已有 `Scripts/activate` 这类历史虚拟环境，可以继续本地使用；它只是本机环境，不是仓库内容要求。
-
-安装依赖：
-
-```bash
-pip install -e .
-```
-
-或：
-
-```bash
-pip install -r requirements.txt
+python -X utf8 -m pip install --user -r requirements.txt
 ```
 
 ## 配置
@@ -208,7 +187,7 @@ PDF 表格会先由 PyMuPDF 尝试识别，再通过内部 `table_to_markdown()`
 OCR 依赖不是核心依赖。如需处理扫描版 PDF 或乱码 PDF，可额外安装：
 
 ```bash
-pip install pytesseract pillow
+python -m pip install --user pytesseract pillow
 ```
 
 还需要安装系统级 Tesseract OCR 引擎。Windows 可参考 [UB Mannheim Tesseract](https://github.com/UB-Mannheim/tesseract/wiki)。当前 OCR 通过 PyMuPDF 渲染页面，不依赖 Poppler 或 `pdf2image`。
