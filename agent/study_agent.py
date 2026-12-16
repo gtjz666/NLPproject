@@ -5,6 +5,7 @@
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 
 from config import (
@@ -40,6 +41,23 @@ from providers import create_provider
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
+
+_TOPIC_MAX_CHARS = 160
+_TOPIC_CHANGE = re.compile(r"^(?:换(?:个|一个)?话题|另一个问题)(?=[\s，,：:。！!？?]|$)[\s，,：:。！!？?]*")
+_ACKNOWLEDGMENT = re.compile(r"^(?:好(?:的)?|谢谢(?:你)?|明白了|懂了|了解了|收到)$")
+_FOLLOW_UP_REFERENCE = re.compile(
+    r"^(?:那(?:么)?[\s，,]*)?(?:它(?:们)?|这两(?:个|种|者)|这(?:个|种|些)方法|"
+    r"这种情况|(?:这|那|上)一题|(?:前|后)者|刚才那个|上面那个)"
+)
+_FOLLOW_UP_FRAGMENT = re.compile(
+    r"^(?:那(?:么)?[\s，,]*)?(?:请)?(?:"
+    r"(?:能(?:不)?能|可以)?再?举(?:个|一个|些|几个)?例(?:子)?(?:吗)?|"
+    r"继续(?:讲|解释|展开)?|展开(?:讲讲|说说|一下)?|为什么|"
+    r"有什么(?:区别|特点|用途)(?:呢)?|"
+    r"(?:时间|空间)?复杂度(?:是多少|怎么(?:算|分析)|呢)?|"
+    r"(?:怎么|如何)(?:实现|证明|推导|计算)(?:呢)?"
+    r")$"
+)
 
 
 @dataclass
@@ -109,6 +127,7 @@ class StudyAgent:
         self.memory_summary_max_chars = MEMORY_SUMMARY_MAX_CHARS
         self.memory_summary_max_tokens = MEMORY_SUMMARY_MAX_TOKENS
         self.memory_summary = ""
+        self._conversation_topic = ""
 
         # 长期学习档案独立于本次会话的上下文。
         self.long_term_memory_enabled = LONG_TERM_MEMORY_ENABLED
@@ -493,6 +512,28 @@ class StudyAgent:
     def _history_turn_count(self) -> int:
         return sum(1 for m in self.messages if m.get("role") == "user")
 
+    def _topic_for_question(self, question: str) -> str:
+        """Return the previous user topic only for a recognized follow-up."""
+        if not self.memory_enabled:
+            return ""
+
+        text = " ".join(question.split())
+        if not text:
+            self._conversation_topic = ""
+            return ""
+
+        topic_change = _TOPIC_CHANGE.match(text)
+        if topic_change:
+            self._conversation_topic = text[topic_change.end():][:_TOPIC_MAX_CHARS]
+            return ""
+
+        phrase = text.rstrip("。？?！!").rstrip()
+        if _FOLLOW_UP_REFERENCE.match(phrase) or _FOLLOW_UP_FRAGMENT.fullmatch(phrase):
+            return self._conversation_topic
+        if phrase and not _ACKNOWLEDGMENT.fullmatch(phrase):
+            self._conversation_topic = text[:_TOPIC_MAX_CHARS]
+        return ""
+
     def _compress_overflow(self):
         """Keep recent turns verbatim and merge only evicted turns into the rolling context."""
         conversation = self._conversation_messages()
@@ -525,7 +566,7 @@ class StudyAgent:
             logger.warning("上下文压缩失败，改用本地摘录: %s", e)
             summary = ""
 
-        summary = (summary or "").strip()
+        summary = summary.strip() if isinstance(summary, str) else ""
         if not summary:
             # 留出空间给刚移出窗口的问答，避免模型暂时不可用时丢掉整轮上下文。
             previous = self.memory_summary[: self.memory_summary_max_chars // 2]
@@ -588,6 +629,7 @@ class StudyAgent:
         if not self.memory_enabled:
             self.messages = [m for m in self.messages if m["role"] == "system"]
             self.memory_summary = ""
+            self._conversation_topic = ""
 
     def get_runtime_status(self) -> dict:
         return {
@@ -699,13 +741,15 @@ class StudyAgent:
         Returns:
             AgentResponse: 回答文本与检索状态摘要
         """
-        # 检索相关知识
+        # 在检索前记录用户主题，证据不足时也能承接下一轮追问。
+        topic = self._topic_for_question(question)
+        retrieval_query = f"{question}\n{topic}" if topic else question
         context = []
         rag_query = use_rag and bool(question.strip())
         retrieval_state = self._default_retrieval_state()
         if rag_query:
             try:
-                context = self._retrieve_context(question)
+                context = self._retrieve_context(retrieval_query)
                 retrieval_state = self._last_retrieval_state
             except Exception as e:
                 logger.warning("检索失败，降级为带限制说明的回答: %s", e)
@@ -755,6 +799,10 @@ class StudyAgent:
                 )
         else:
             augmented_question = self._build_plain_prompt(question)
+        if topic:
+            augmented_question += (
+                f"\n\n上文用户提问（仅用于理解本轮所指的主题，不作为课程依据）：{topic}"
+            )
         user_content = self._build_user_content(augmented_question, attachments)
 
         # 关键：仅当轮调用使用 augmented_question，不写入历史
@@ -833,6 +881,7 @@ class StudyAgent:
         """
         self.messages = []
         self.memory_summary = ""
+        self._conversation_topic = ""
         self._last_retrieval_state = self._default_retrieval_state()
         if self.system_prompt:
             self.messages.append({"role": "system", "content": self.system_prompt})

@@ -360,8 +360,95 @@ class StudyAgentFeaturesTest(unittest.TestCase):
         agent.ask("重新开始", use_rag=False)
         self.assertEqual([m["content"] for m in provider.calls[-1][0]], ["系统指令", "重新开始"])
 
+    def test_follow_up_retrieves_course_evidence_using_last_user_topic(self):
+        class QueryAwareDB:
+            def retrieve(self, query, *args, **kwargs):
+                if "二叉搜索树" in query and "复杂度" in query:
+                    return [{
+                        "content": "二叉搜索树查询的最坏时间复杂度是 O(n)。",
+                        "source": "二叉搜索树.pdf",
+                        "score": 0.95,
+                    }], True
+                return [], True
+
+        provider = FakeProvider()
+        provider.answer_reply = "二叉搜索树查询的最坏时间复杂度是 O(n)。[1]"
+        agent = self._create_agent(provider)
+        agent._embedder = RecordingEmbedder()
+        agent._vector_db = QueryAwareDB()
+        agent.set_low_confidence_mode("strict")
+        question = "它的查询复杂度呢？"
+
+        agent.set_memory_enabled(False)
+        agent.ask("什么是二叉搜索树？")
+        without_memory = agent.ask_with_metadata(question)
+        self.assertEqual(without_memory.status, "insufficient_evidence")
+        self.assertEqual(agent._embedder.queries[-1], question)
+
+        agent.set_memory_enabled(True)
+        first = agent.ask_with_metadata("什么是二叉搜索树？")
+        self.assertEqual(first.status, "insufficient_evidence")
+        result = agent.ask_with_metadata(question)
+        self.assertEqual(result.status, "cited")
+        self.assertEqual(result.citations[0]["source"], "二叉搜索树.pdf")
+        self.assertEqual(agent._embedder.queries[-1], f"{question}\n什么是二叉搜索树？")
+        self.assertEqual(agent.get_history()[0]["content"], question)
+        self.assertEqual(len(provider.calls), 1)
+
+    def test_chained_followups_keep_subject_after_older_turns_are_summarized(self):
+        provider = FakeProvider()
+        agent = self._create_agent(provider)
+        agent.set_memory_enabled(True)
+        agent.memory_max_turns = 1
+        agent.set_low_confidence_mode("strict")
+        agent._embedder = RecordingEmbedder()
+        agent._vector_db = FakeVectorDB([])
+
+        topic = "请讲解栈的基本操作"
+        agent.ask(topic, use_rag=False)
+        for question in ("再举个例子", "继续讲", "谢谢"):
+            agent.ask(question, use_rag=False)
+        self.assertEqual(agent.get_history()[0]["content"], "谢谢")
+        self.assertTrue(agent.memory_summary)
+        agent.ask("时间复杂度呢？")
+        self.assertEqual(agent._embedder.queries[-1], f"时间复杂度呢？\n{topic}")
+
+    def test_topics_do_not_leak_across_new_questions_reset_or_other_assistants(self):
+        provider = FakeProvider()
+        agent = self._create_agent(provider)
+        other = self._create_agent(provider)
+        for assistant in (agent, other):
+            assistant.set_memory_enabled(True)
+            assistant.set_low_confidence_mode("strict")
+            assistant._embedder = RecordingEmbedder()
+            assistant._vector_db = FakeVectorDB([])
+
+        agent.ask("什么是快速排序？")
+        standalone = "散列表如何处理冲突？"
+        agent.ask(standalone)
+        self.assertEqual(agent._embedder.queries[-1], standalone)
+
+        follow_up = "它的时间复杂度呢？"
+        agent.ask(follow_up)
+        self.assertEqual(agent._embedder.queries[-1], f"{follow_up}\n{standalone}")
+        other.ask(follow_up)
+        self.assertEqual(other._embedder.queries[-1], follow_up)
+
+        agent.ask("换个话题")
+        agent.ask(follow_up)
+        self.assertEqual(agent._embedder.queries[-1], follow_up)
+        agent.ask(standalone)
+        agent.reset()
+        agent.ask(follow_up)
+        self.assertEqual(agent._embedder.queries[-1], follow_up)
+        agent.ask(standalone)
+        agent.set_memory_enabled(False)
+        agent.set_memory_enabled(True)
+        agent.ask(follow_up)
+        self.assertEqual(agent._embedder.queries[-1], follow_up)
+
     def test_failed_or_empty_compression_keeps_bounded_context_and_recent_turn(self):
-        for result in (RuntimeError("offline failure"), ""):
+        for result in (RuntimeError("offline failure"), "", {"unexpected": "payload"}):
             with self.subTest(result=result):
                 provider = FakeProvider()
                 agent = self._create_agent(provider)
@@ -409,6 +496,22 @@ class StudyAgentFeaturesTest(unittest.TestCase):
         self.assertEqual(len(drafts), 1)
         self.assertEqual(drafts[0].category, "当前学习目标")
         self.assertEqual(drafts[0].content, "用户正在复习采样定理。")
+
+    def test_failed_long_term_draft_write_still_returns_answer(self):
+        provider = FakeProvider()
+        provider.memory_reply = (
+            '[{"category": "当前学习目标", "content": "用户正在复习采样定理。"}]'
+        )
+        agent = self._create_agent(provider)
+        agent.set_memory_enabled(True)
+        store = self._enable_long_term_memory(agent, "long-memory-unwritable")
+
+        with patch.object(store, "add_draft", side_effect=OSError("disk unavailable")):
+            result = agent.ask_with_metadata("我想复习采样定理", use_rag=False)
+        self.assertEqual(result.status, "direct")
+        self.assertEqual(result.answer, provider.answer_reply)
+        self.assertEqual(agent.get_history()[-1]["content"], result.answer)
+        self.assertEqual(store.snapshot().drafts, [])
 
     def test_retrieval_failure_injects_unverified_notice(self):
         provider = FakeProvider()

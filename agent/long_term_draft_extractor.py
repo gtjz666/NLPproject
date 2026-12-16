@@ -63,7 +63,11 @@ class LongTermDraftExtractor:
 
         written = []
         for item in self._parse_response(raw):
-            draft = self.store.add_draft(item["content"], category=item["category"])
+            try:
+                draft = self.store.add_draft(item["content"], category=item["category"])
+            except OSError as e:
+                logger.warning("保存长期记忆草稿失败: %s", e)
+                break
             if draft is not None:
                 written.append(item)
         return written
@@ -90,7 +94,7 @@ class LongTermDraftExtractor:
         )
 
     def _parse_response(self, raw: str) -> list[dict]:
-        text = (raw or "").strip()
+        text = raw.strip() if isinstance(raw, str) else ""
         if not text:
             return []
 
