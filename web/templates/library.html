@@ -3,47 +3,104 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>图书馆助手</title>
+  <title>图书馆助手 · Function Calling Agent</title>
   <link rel="stylesheet" href="/static/styles.css?v={{ asset_version }}">
-  <script defer src="/static/library.js?v={{ asset_version }}"></script>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell library-shell">
     <aside class="sidebar">
       <div class="brand">
-        <a href="/">返回学习助手</a>
-        <h1 class="brand-title library-title">图书馆助手</h1>
-        <div class="brand-subtitle">上海大学 · 模拟数据</div>
+        <div class="brand-head">
+          <span class="brand-mark" aria-hidden="true">馆</span>
+          <div>
+            <h1 class="brand-title">图书馆助手</h1>
+            <div class="brand-subtitle">上海大学 · 模拟数据 · 原生工具调用</div>
+          </div>
+        </div>
+        <nav class="nav-pills" aria-label="功能切换">
+          <a class="nav-pill" href="/">学习助手</a>
+          <a class="nav-pill active" href="/library">图书馆助手</a>
+          <a class="nav-pill" href="/setup">连接 DeepSeek</a>
+        </nav>
       </div>
+
       <section class="panel" aria-label="模拟查询范围">
-        <div class="panel-title">可查场馆</div>
+        <div class="panel-title">可查场馆与开放时间</div>
         <ul class="library-venues">
-          <li>宝山校本部图书馆</li>
-          <li>钱伟长图书馆</li>
+          <li class="venue-card">
+            <div class="venue-name">宝山校本部图书馆（baoshan）</div>
+            <div class="venue-rooms">2楼：201 / 202 阅览室 · 3楼：301 阅览室</div>
+          </li>
+          <li class="venue-card">
+            <div class="venue-name">钱伟长图书馆（qian）</div>
+            <div class="venue-rooms">2楼：201 阅览室 · 3楼：301 阅览室</div>
+          </li>
         </ul>
-        <p class="brand-subtitle">今天或明天 · 08:00–22:00</p>
+        <div class="brand-subtitle">范围：今天 / 明天 · 08:00–22:00（只读模拟数据）</div>
       </section>
+
+      <section class="panel" aria-label="演示快捷提问">
+        <div class="panel-title">演示快捷场景</div>
+        <button class="prompt-chip library-preset" type="button" data-prompt="有哪几个馆可以查？各有几间阅览室？">
+          <span class="prompt-chip-tag">工具 1 · 查场馆</span>
+          有哪几个馆可以查？各有几间阅览室？
+        </button>
+        <button class="prompt-chip library-preset" type="button" data-prompt="钱伟长馆 301 明天下午两点到四点有哪些座位？">
+          <span class="prompt-chip-tag">工具 2 · 时段查座</span>
+          钱伟长馆 301 明天 14:00–16:00 空位
+        </button>
+        <button class="prompt-chip library-preset" type="button" data-prompt="那二楼呢？">
+          <span class="prompt-chip-tag">多轮追问</span>
+          紧接上轮追问：那二楼呢？
+        </button>
+        <button class="prompt-chip library-preset" type="button" data-prompt="钱伟长馆九楼明天 14:00 到 16:00 有空位吗？">
+          <span class="prompt-chip-tag">异常处理</span>
+          测试不存在楼层并引导纠错
+        </button>
+      </section>
+
       <section class="panel library-actions" aria-label="会话操作">
-        <button id="libraryReset" class="secondary-button" type="button">重置对话</button>
-        <a href="/setup">配置模型连接</a>
+        <button id="libraryReset" class="secondary-button compact-button" type="button">重置对话</button>
       </section>
     </aside>
+
     <main class="chat-pane">
+      <header class="chat-topbar">
+        <div class="topbar-left">
+          <span class="topbar-title">图书馆座位查询 Agent</span>
+          <div class="topbar-badges">
+            <span class="badge accent">Function Calling</span>
+            <span class="badge ok">2 个模拟数据工具</span>
+          </div>
+        </div>
+        <span class="brand-subtitle">每次查询下方可展开完整工具调用轨迹</span>
+      </header>
+
       <div id="messages" class="messages" role="log" aria-label="图书馆对话">
         <div id="libraryEmpty" class="empty-state">
-          <div class="empty-title">查询可预约座位</div>
-          <button class="secondary-button library-example" type="button" id="libraryExample">
+          <div class="empty-icon" aria-hidden="true">🏛</div>
+          <div class="empty-title">自然语言查询可预约座位</div>
+          <div class="empty-subtitle">
+            支持识别场馆、楼层、阅览室与时间段，自动调用模拟数据接口并展示完整的“提问 → 工具调用 → 结果返回 → 回答”链路。
+          </div>
+          <button class="primary-button library-example" type="button" id="libraryExample">
             钱伟长馆 301 明天下午两点到四点有哪些座位？
           </button>
         </div>
       </div>
-      <form id="chatForm" class="composer library-composer">
-        <textarea id="messageInput" rows="2" maxlength="2000" aria-label="座位查询问题"
-                  placeholder="输入场馆、楼层或时段"></textarea>
-        <button id="sendButton" type="submit">发送</button>
-        <span id="libraryStatus" class="library-status" role="status"></span>
-      </form>
+
+      <div class="composer-wrap">
+        <form id="chatForm" class="composer library-composer">
+          <textarea id="messageInput" rows="1" maxlength="2000" aria-label="座位查询问题"
+                    placeholder="输入场馆、楼层、房间或时间段（Enter 发送，Shift+Enter 换行）"></textarea>
+          <button id="sendButton" type="submit">发送</button>
+          <span id="libraryStatus" class="library-status" role="status"></span>
+        </form>
+      </div>
     </main>
   </div>
+  <script src="/static/vendor/marked/marked.min.js?v={{ asset_version }}"></script>
+  <script src="/static/vendor/dompurify/purify.min.js?v={{ asset_version }}"></script>
+  <script defer src="/static/library.js?v={{ asset_version }}"></script>
 </body>
 </html>

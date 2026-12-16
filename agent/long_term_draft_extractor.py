@@ -27,12 +27,14 @@ class LongTermDraftExtractor:
         max_tokens: int,
         max_drafts_per_turn: int = 5,
         max_content_chars: int = 240,
+        learning_memory=None,
     ):
         self.provider = provider
         self.store = store
         self.max_tokens = max_tokens
         self.max_drafts_per_turn = max_drafts_per_turn
         self.max_content_chars = max_content_chars
+        self.learning_memory = learning_memory
 
     def extract(self, question: str, answer: str) -> Iterable[dict]:
         """Run the LLM call, parse drafts, and persist them. Return drafts written."""
@@ -70,7 +72,28 @@ class LongTermDraftExtractor:
                 break
             if draft is not None:
                 written.append(item)
+            self._sync_learning_memory(item)
         return written
+
+    def _sync_learning_memory(self, item: dict) -> None:
+        if self.learning_memory is None:
+            return
+        topic = str(item.get("topic") or "").strip()
+        outcome = str(item.get("outcome") or "").strip().lower()
+        category = item.get("category")
+        if not outcome:
+            if category == "薄弱点/常见误区":
+                outcome = "wrong"
+            elif category == "已掌握知识":
+                outcome = "correct"
+            elif category == "复习队列":
+                outcome = "reviewing"
+        if not topic or outcome not in {"correct", "wrong", "weak", "reviewing", "mastered"}:
+            return
+        try:
+            self.learning_memory.record_result(topic, outcome=outcome, note=item.get("content", ""))
+        except Exception as e:
+            logger.warning("更新结构化学习记忆失败: %s", e)
 
     # ----- helpers ----------------------------------------------------
 
@@ -83,7 +106,8 @@ class LongTermDraftExtractor:
             "答案正文中的普通知识点，除非它明确反映用户已经掌握或仍然薄弱。\n"
             f"类别只能从以下集合选择：{categories}。\n"
             "返回 JSON 数组，数组项格式为："
-            '[{"category": "当前学习目标", "content": "用户正在..."}]。'
+            '[{"category": "薄弱点/常见误区", "content": "用户对...", "topic": "知识点短名(可选)", "outcome": "wrong|correct|weak|mastered|reviewing(可选)"}]。'
+            "如果涉及具体知识点的答错、答对、薄弱或已掌握，请尽量填写简短的 topic 和对应的 outcome。"
             "如果没有值得保存的信息，返回 []。\n\n"
             "<用户问题>\n"
             f"{question}\n"
@@ -123,9 +147,14 @@ class LongTermDraftExtractor:
             content = str(item.get("content") or "").strip()
             if category not in CONFIRMED_SECTIONS or not content:
                 continue
-            drafts.append(
-                {"category": category, "content": content[: self.max_content_chars]}
-            )
+            entry = {"category": category, "content": content[: self.max_content_chars]}
+            topic = str(item.get("topic") or "").strip()
+            outcome = str(item.get("outcome") or "").strip().lower()
+            if topic:
+                entry["topic"] = topic[:60]
+            if outcome in {"correct", "wrong", "weak", "reviewing", "mastered"}:
+                entry["outcome"] = outcome
+            drafts.append(entry)
         return drafts
 
     @staticmethod

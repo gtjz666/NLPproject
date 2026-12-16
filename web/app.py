@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
+from agent.learning_memory import LearningMemoryStore, learning_memory_path_for
 from agent.long_term_memory import LongTermMemoryStore
 from agent.study_agent import StudyAgent
 from atomic_file import atomic_writer
@@ -53,7 +54,7 @@ MAX_CHAT_IMAGE_BYTES = 8 * 1024 * 1024
 # 单个知识库文件大小上限：默认 200 MB。本地教材 PDF 一般不会超过这个量级，
 # 上限既能拦截误传，也避免一直阻塞写入而前端没有反馈。
 MAX_KB_FILE_BYTES = 200 * 1024 * 1024
-ASSET_VERSION = "20261214-library"
+ASSET_VERSION = "20261216-dark-webui"
 logger = logging.getLogger(__name__)
 
 
@@ -74,7 +75,30 @@ class SessionSettingsRequest(BaseModel):
     low_confidence_mode: str | None = None
     rerank_enabled: bool | None = None
     memory_enabled: bool | None = None
+    long_term_memory_enabled: bool | None = None
     relevance_threshold: float | None = None
+
+
+class LearningItemCreateRequest(BaseModel):
+    topic: str
+    outcome: str | None = None
+    mastery: str | None = None
+    correct_count: int = 0
+    wrong_count: int = 0
+    note: str = ""
+
+
+class LearningItemReviewRequest(BaseModel):
+    outcome: Literal["correct", "wrong", "weak", "reviewing", "mastered"]
+    note: str = ""
+
+
+class LearningItemUpdateRequest(BaseModel):
+    topic: str | None = None
+    mastery: str | None = None
+    correct_count: int | None = None
+    wrong_count: int | None = None
+    note: str | None = None
 
 
 class AssistantNameRequest(BaseModel):
@@ -250,23 +274,40 @@ def _memory_store(scope: AssistantSession) -> LongTermMemoryStore:
     )
 
 
+def _learning_memory_store(scope: AssistantSession) -> LearningMemoryStore:
+    if scope.agent is not None and getattr(scope.agent, "learning_memory", None) is not None:
+        return scope.agent.learning_memory
+    return LearningMemoryStore(learning_memory_path_for(_memory_path(scope)))
+
+
+def _is_long_term_memory_enabled(scope: AssistantSession) -> bool:
+    if scope.agent is not None and hasattr(scope.agent, "long_term_memory_enabled"):
+        return bool(scope.agent.long_term_memory_enabled)
+    return bool(LONG_TERM_MEMORY_ENABLED)
+
+
 def _memory_payload(scope: AssistantSession) -> dict:
-    if not LONG_TERM_MEMORY_ENABLED:
+    if not _is_long_term_memory_enabled(scope):
         return {
             "enabled": False,
             "path": None,
             "confirmed_markdown": "",
             "confirmed_sections": {},
             "drafts": [],
+            "learning_items": [],
+            "learning_summary": {"total": 0, "weak_count": 0, "reviewing_count": 0, "mastered_count": 0},
         }
 
     snapshot = _memory_store(scope).snapshot()
+    learning_store = _learning_memory_store(scope)
     return {
         "enabled": True,
         "path": snapshot.path,
         "confirmed_markdown": snapshot.confirmed_markdown,
         "confirmed_sections": snapshot.confirmed_sections,
         "drafts": [draft.__dict__ for draft in snapshot.drafts],
+        "learning_items": learning_store.list_items(),
+        "learning_summary": learning_store.summary(),
     }
 
 
@@ -506,7 +547,7 @@ def api_memory(scope: AssistantSession = Depends(_assistant_scope)):
 
 @app.post("/api/memory/drafts/{draft_id}/approve")
 def api_approve_memory_draft(draft_id: str, scope: AssistantSession = Depends(_assistant_scope)):
-    if not LONG_TERM_MEMORY_ENABLED:
+    if not _is_long_term_memory_enabled(scope):
         raise HTTPException(status_code=400, detail="长期记忆未启用")
     draft = _memory_store(scope).approve_draft(draft_id)
     if draft is None:
@@ -516,7 +557,7 @@ def api_approve_memory_draft(draft_id: str, scope: AssistantSession = Depends(_a
 
 @app.post("/api/memory/drafts/{draft_id}/discard")
 def api_discard_memory_draft(draft_id: str, scope: AssistantSession = Depends(_assistant_scope)):
-    if not LONG_TERM_MEMORY_ENABLED:
+    if not _is_long_term_memory_enabled(scope):
         raise HTTPException(status_code=400, detail="长期记忆未启用")
     draft = _memory_store(scope).discard_draft(draft_id)
     if draft is None:
@@ -524,11 +565,85 @@ def api_discard_memory_draft(draft_id: str, scope: AssistantSession = Depends(_a
     return {"ok": True, "memory": _memory_payload(scope)}
 
 
+@app.post("/api/memory/items", status_code=201)
+def api_create_learning_item(payload: LearningItemCreateRequest, scope: AssistantSession = Depends(_assistant_scope)):
+    if not _is_long_term_memory_enabled(scope):
+        raise HTTPException(status_code=400, detail="长期记忆未启用")
+    store = _learning_memory_store(scope)
+    try:
+        if payload.outcome:
+            item = store.record_result(payload.topic, outcome=payload.outcome, note=payload.note)
+            if item is None:
+                raise ValueError("知识点名称不能为空")
+        else:
+            item = store.upsert_item(
+                payload.topic,
+                mastery=payload.mastery,
+                correct_count=payload.correct_count,
+                wrong_count=payload.wrong_count,
+                note=payload.note,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "item": item, "memory": _memory_payload(scope)}
+
+
+@app.post("/api/memory/items/{item_id}/review")
+def api_review_learning_item(
+    item_id: str,
+    payload: LearningItemReviewRequest,
+    scope: AssistantSession = Depends(_assistant_scope),
+):
+    if not _is_long_term_memory_enabled(scope):
+        raise HTTPException(status_code=400, detail="长期记忆未启用")
+    store = _learning_memory_store(scope)
+    existing = next((entry for entry in store.list_items(sort_by_priority=False) if entry["id"] == item_id), None)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="learning memory item not found")
+    item = store.record_result(existing["topic"], outcome=payload.outcome, note=payload.note)
+    return {"ok": True, "item": item, "memory": _memory_payload(scope)}
+
+
+@app.patch("/api/memory/items/{item_id}")
+def api_correct_learning_item(
+    item_id: str,
+    payload: LearningItemUpdateRequest,
+    scope: AssistantSession = Depends(_assistant_scope),
+):
+    if not _is_long_term_memory_enabled(scope):
+        raise HTTPException(status_code=400, detail="长期记忆未启用")
+    store = _learning_memory_store(scope)
+    try:
+        item = store.correct_item(
+            item_id,
+            topic=payload.topic,
+            mastery=payload.mastery,
+            correct_count=payload.correct_count,
+            wrong_count=payload.wrong_count,
+            note=payload.note,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if item is None:
+        raise HTTPException(status_code=404, detail="learning memory item not found")
+    return {"ok": True, "item": item, "memory": _memory_payload(scope)}
+
+
+@app.delete("/api/memory/items/{item_id}")
+def api_delete_learning_item(item_id: str, scope: AssistantSession = Depends(_assistant_scope)):
+    if not _is_long_term_memory_enabled(scope):
+        raise HTTPException(status_code=400, detail="长期记忆未启用")
+    if not _learning_memory_store(scope).delete_item(item_id):
+        raise HTTPException(status_code=404, detail="learning memory item not found")
+    return {"ok": True, "memory": _memory_payload(scope)}
+
+
 @app.post("/api/memory/clear")
 def api_clear_memory(scope: AssistantSession = Depends(_assistant_scope)):
-    if not LONG_TERM_MEMORY_ENABLED:
+    if not _is_long_term_memory_enabled(scope):
         raise HTTPException(status_code=400, detail="长期记忆未启用")
     _memory_store(scope).clear()
+    _learning_memory_store(scope).clear()
     return {"ok": True, "memory": _memory_payload(scope)}
 
 
@@ -623,6 +738,9 @@ def api_session_settings(payload: SessionSettingsRequest, scope: AssistantSessio
 
         if payload.memory_enabled is not None:
             agent.set_memory_enabled(payload.memory_enabled)
+
+        if payload.long_term_memory_enabled is not None and hasattr(agent, "set_long_term_memory_enabled"):
+            agent.set_long_term_memory_enabled(payload.long_term_memory_enabled)
 
         if payload.relevance_threshold is not None:
             agent.set_relevance_threshold(payload.relevance_threshold)

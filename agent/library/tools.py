@@ -1,11 +1,15 @@
 """Schemas and business rules for querying the course simulator."""
 
 import json
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 SHANGHAI = timezone(timedelta(hours=8), "Asia/Shanghai")
 DATA_PATH = Path(__file__).with_name("seats.json")
+_CHINESE_FLOORS = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+_TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
+_ROOM_SUFFIX = re.compile(r"(?:\s*(?:阅览室|自习室|房间|室))+$")
 SCOPE = {
     "library": {"type": "string", "description": "场馆正式名称，或 baoshan、qian"},
     "floor": {"type": "integer", "description": "楼层数字，例如三楼填 3"},
@@ -61,6 +65,44 @@ def _room_info(room):
     return {"id": room["id"], "name": room["name"], "floor": room["floor"], "capacity": len(room["seats"])}
 
 
+def _normalize_floor(value):
+    if isinstance(value, bool):
+        raise QueryError("invalid_arguments", "楼层参数应为整数，例如 2 或 3。", "floor")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        cleaned = value.strip().rstrip("楼层Ff").strip()
+        if cleaned.isdigit():
+            return int(cleaned)
+        if cleaned in _CHINESE_FLOORS:
+            return _CHINESE_FLOORS[cleaned]
+    raise QueryError("invalid_arguments", "请检查 floor 的参数类型或取值。", "floor")
+
+
+def _normalize_room(value):
+    if isinstance(value, bool):
+        raise QueryError("invalid_arguments", "房间号参数应为字符串，例如 301。", "room")
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str) and value.strip():
+        cleaned = _ROOM_SUFFIX.sub("", value.strip()).strip()
+        if cleaned:
+            return cleaned
+    raise QueryError("invalid_arguments", "请检查 room 的参数类型或取值。", "room")
+
+
+def _normalize_time_str(raw, field):
+    match = _TIME_PATTERN.match(raw.strip())
+    if not match:
+        raise QueryError("invalid_time", "时间须采用 24 小时制 HH:MM。", field)
+    hour, minute = int(match.group(1)), int(match.group(2))
+    try:
+        parsed = time(hour=hour, minute=minute)
+    except ValueError as error:
+        raise QueryError("invalid_time", "时间须采用 24 小时制 HH:MM。", field) from error
+    return parsed, parsed.isoformat(timespec="minutes")
+
+
 class LibraryTools:
     def __init__(self, path=DATA_PATH):
         self.path = Path(path)
@@ -77,7 +119,11 @@ class LibraryTools:
                 property_ = TOOL_PROPERTIES[name].get(field)
                 if property_ is None:
                     raise QueryError("invalid_arguments", "工具参数包含未定义字段。", field)
-                if property_["type"] == "string" and type(value) is str and value.strip():
+                if field == "floor":
+                    normalized[field] = _normalize_floor(value)
+                elif field == "room":
+                    normalized[field] = _normalize_room(value)
+                elif property_["type"] == "string" and type(value) is str and value.strip():
                     normalized[field] = value.strip()
                 elif property_["type"] == "integer" and type(value) is int:
                     normalized[field] = value
@@ -119,18 +165,30 @@ class LibraryTools:
                 raise QueryError("library_required", "请先指定场馆。", "library")
             return [(lib, lib["rooms"]) for lib in libraries]
         match = next(
-            (lib for lib in libraries if name.lower() in [lib["id"], lib["name"], *lib["aliases"]]),
+            (
+                lib for lib in libraries
+                if name.strip().lower() in {item.lower() for item in (lib["id"], lib["name"], *lib["aliases"])}
+            ),
             None,
         )
         if match is None:
-            raise QueryError("invalid_library", "请选择宝山校本部图书馆或钱伟长图书馆。", "library")
+            names = "、".join(lib["name"] for lib in libraries)
+            raise QueryError("invalid_library", f"暂不支持该场馆，请选择 {names}。", "library")
         selection["library"] = match["id"]
         floor_rooms = [item for item in match["rooms"] if floor is None or item["floor"] == floor]
         if not floor_rooms:
-            raise QueryError("invalid_floor", "该馆没有这个模拟楼层，请选择二楼或三楼。", "floor")
-        rooms = [item for item in floor_rooms if room is None or item["id"] == room]
+            available_floors = sorted({item["floor"] for item in match["rooms"]})
+            floor_hint = "或".join(f"{f}楼" for f in available_floors)
+            raise QueryError("invalid_floor", f"{match['name']}没有这个模拟楼层，请选择{floor_hint}。", "floor")
+        rooms = [
+            item for item in floor_rooms
+            if room is None or item["id"] == room or _ROOM_SUFFIX.sub("", item["name"]).strip() == room
+        ]
         if not rooms:
-            raise QueryError("invalid_room", "所选场馆或楼层中没有这个模拟房间。", "room", "floor")
+            room_ids = "、".join(item["id"] for item in floor_rooms)
+            raise QueryError("invalid_room", f"所选场馆或楼层中没有这个模拟房间（可选：{room_ids}）。", "room", "floor")
+        if room is not None:
+            selection["room"] = rooms[0]["id"]
         return [(match, rooms)]
 
     @staticmethod
@@ -149,21 +207,22 @@ class LibraryTools:
                     raise ValueError
             except ValueError as error:
                 raise QueryError("invalid_date", "日期须采用 YYYY-MM-DD。", "date") from error
-            try:
-                start, end = (time.fromisoformat(selection[key]) for key in ("start", "end"))
-                if any(len(selection[key]) != 5 or value.isoformat(timespec="minutes") != selection[key]
-                       for value, key in ((start, "start"), (end, "end"))):
-                    raise ValueError
-            except ValueError as error:
-                raise QueryError("invalid_time", "时间须采用 24 小时制 HH:MM。", "start", "end") from error
+            start, start_text = _normalize_time_str(selection["start"], "start")
+            end, end_text = _normalize_time_str(selection["end"], "end")
+            selection["start"] = start_text
+            selection["end"] = end_text
             if start >= end:
                 raise QueryError("invalid_interval", "开始时间必须早于结束时间。", "start", "end")
         day = (query_date - now.date()).days
         if day not in (0, 1):
             raise QueryError("date_out_of_range", "模拟数据只支持今天和明天。", "date")
         if not (lower <= start < upper and end <= upper):
-            fields = ("start", "end") if not point else ()
-            raise QueryError("outside_open_hours", f"请查询模拟开放时段 {opens}–{closes}。", *fields)
+            if point:
+                raise QueryError(
+                    "outside_open_hours",
+                    f"当前时间（{now.strftime('%H:%M')}）处于闭馆时段，模拟开放时间为 {opens}–{closes}；您可以指定今天或明天 {opens}–{closes} 内的具体时段查询。",
+                )
+            raise QueryError("outside_open_hours", f"所选时段超出模拟开放时间，请查询 {opens}–{closes} 内的时段。", "start", "end")
 
         result = []
         for room in rooms:
