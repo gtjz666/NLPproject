@@ -36,7 +36,8 @@ class LibraryAgent:
         self.pending = []
 
     def ask(self, question):
-        now = self.clock().astimezone(SHANGHAI)
+        raw_now = self.clock()
+        now = raw_now.replace(tzinfo=SHANGHAI) if raw_now.tzinfo is None else raw_now.astimezone(SHANGHAI)
         system = (
             f"{SYSTEM_PROMPT}\n本轮上海时间 {now.isoformat(timespec='minutes')}。"
             f"今天 {now.date()}，明天 {now.date() + timedelta(days=1)}。"
@@ -101,17 +102,29 @@ class LibraryAgent:
                 return self._reply(answer, "clarify", trace)
             if answer.startswith("【说明】"):
                 self.pending = []
-                return self._reply("我可以查询两馆的模拟开放信息和可预约座位。", "answered", trace)
+                explanation = answer.removeprefix("【说明】").strip()
+                if not explanation or "查询" not in explanation:
+                    explanation = "我可以查询两馆的模拟开放信息和可预约座位。"
+                return self._reply(explanation, "answered", trace)
             if not answer:
                 return self._reply("模型没有返回结果，请重试。", "error", trace)
+            if answer.endswith(("？", "?")) and not any(ch.isdigit() for ch in answer):
+                self._remember_clarification(question, answer)
+                return self._reply(answer, "clarify", trace)
             return self._reply("本轮没有取得座位数据。请明确要查询的场馆或时段后再试。", "clarify", trace)
 
         last = trace[-1]
         if not last["result"]["ok"]:
             error = last["result"]["error"]
-            if error["code"] in {"library_required", "incomplete_window"}:
+            code = error["code"]
+            if code in {"library_required", "incomplete_window", "outside_open_hours"}:
                 self._remember_clarification(question, error["message"])
                 return self._reply(error["message"], "clarify", trace)
+            if code in {
+                "invalid_library", "invalid_floor", "invalid_room",
+                "invalid_date", "invalid_time", "invalid_interval", "date_out_of_range",
+            }:
+                self._remember_clarification(question, error["message"])
             return self._reply(error["message"], "error", trace)
         if not answer:
             return self._reply("已取得模拟查询结果，模型没有生成说明。可以展开工具记录查看。", "error", trace)

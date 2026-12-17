@@ -34,6 +34,11 @@ from config import (
     LONG_TERM_MEMORY_TEMPLATE_PATH,
     LONG_TERM_MEMORY_DRAFT_MAX_TOKENS,
 )
+from agent.learning_memory import (
+    LearningMemoryStore,
+    detect_learning_signals,
+    learning_memory_path_for,
+)
 from agent.long_term_draft_extractor import LongTermDraftExtractor
 from agent.long_term_memory import LongTermMemoryStore
 from agent.evidence import citation_ids, supported_claims, unique_evidence
@@ -130,16 +135,19 @@ class StudyAgent:
         self._conversation_topic = ""
 
         # 长期学习档案独立于本次会话的上下文。
+        self._long_term_memory_path = long_term_memory_path or LONG_TERM_MEMORY_PATH
         self.long_term_memory_enabled = LONG_TERM_MEMORY_ENABLED
         self.long_term_memory_draft_max_tokens = LONG_TERM_MEMORY_DRAFT_MAX_TOKENS
         self.long_term_memory = (
             LongTermMemoryStore(
-                long_term_memory_path or LONG_TERM_MEMORY_PATH,
+                self._long_term_memory_path,
                 template_path=LONG_TERM_MEMORY_TEMPLATE_PATH,
             )
             if self.long_term_memory_enabled
             else None
         )
+        self._learning_memory: LearningMemoryStore | None = None
+        self._learning_memory_source_path: str | None = None
 
         # 最近一次检索状态（用于 prompt 融合）
         self._last_retrieval_state = self._default_retrieval_state()
@@ -150,6 +158,17 @@ class StudyAgent:
         # 如果有系统提示词，添加到消息开头
         if self.system_prompt:
             self.messages.append({"role": "system", "content": self.system_prompt})
+
+    @property
+    def learning_memory(self) -> LearningMemoryStore | None:
+        """与当前 long_term_memory 同目录绑定的结构化学习记忆库。"""
+        if self.long_term_memory is None:
+            return None
+        target = str(learning_memory_path_for(self.long_term_memory.path))
+        if self._learning_memory is None or self._learning_memory_source_path != target:
+            self._learning_memory = LearningMemoryStore(target)
+            self._learning_memory_source_path = target
+        return self._learning_memory
 
     @property
     def embedder(self):
@@ -351,7 +370,17 @@ class StudyAgent:
         else:
             drafts = "（暂无待确认草稿）"
 
-        return (
+        structured_block = ""
+        if self.learning_memory is not None:
+            try:
+                structured_block = self.learning_memory.format_prompt_context()
+            except Exception as e:
+                logger.warning("读取结构化学习记忆失败: %s", e)
+
+        parts = []
+        if structured_block:
+            parts.append(structured_block)
+        parts.append(
             "<已确认长期记忆>\n"
             f"{confirmed}\n"
             "</已确认长期记忆>\n\n"
@@ -360,6 +389,7 @@ class StudyAgent:
             "</待确认长期记忆草稿>\n"
             "注意：待确认草稿只代表可能有用的线索，不能当作已确认事实。"
         )
+        return "\n\n".join(parts)
 
     def _default_retrieval_state(self) -> dict:
         return {
@@ -631,7 +661,24 @@ class StudyAgent:
             self.memory_summary = ""
             self._conversation_topic = ""
 
+    def set_long_term_memory_enabled(self, enabled: bool):
+        self.long_term_memory_enabled = bool(enabled)
+        if self.long_term_memory_enabled and self.long_term_memory is None:
+            self.long_term_memory = LongTermMemoryStore(
+                self._long_term_memory_path,
+                template_path=LONG_TERM_MEMORY_TEMPLATE_PATH,
+            )
+
+    def _learning_memory_stats(self) -> dict:
+        if not self.long_term_memory_enabled or self.learning_memory is None:
+            return {"total": 0, "weak_count": 0, "reviewing_count": 0, "mastered_count": 0}
+        try:
+            return self.learning_memory.summary()
+        except Exception:
+            return {"total": 0, "weak_count": 0, "reviewing_count": 0, "mastered_count": 0}
+
     def get_runtime_status(self) -> dict:
+        learning_stats = self._learning_memory_stats()
         return {
             "low_confidence_mode": self.low_confidence_mode,
             "low_confidence_allow_general": self.low_confidence_allow_general,
@@ -644,6 +691,8 @@ class StudyAgent:
             "has_memory_summary": bool(self.memory_summary),
             "long_term_memory_enabled": self.long_term_memory_enabled,
             "long_term_memory_draft_count": self._long_term_memory_draft_count(),
+            "learning_memory_count": learning_stats["total"],
+            "learning_memory_weak_count": learning_stats["weak_count"],
             "last_retrieval": {
                 "is_low_confidence": self._last_retrieval_state.get(
                     "is_low_confidence", False
@@ -680,15 +729,23 @@ class StudyAgent:
                 "confirmed_markdown": "",
                 "confirmed_sections": {},
                 "drafts": [],
+                "learning_items": [],
+                "learning_summary": {"total": 0, "weak_count": 0, "reviewing_count": 0, "mastered_count": 0},
             }
 
         snapshot = self.long_term_memory.snapshot()
+        learning_items = self.learning_memory.list_items() if self.learning_memory is not None else []
+        learning_summary = self.learning_memory.summary() if self.learning_memory is not None else {
+            "total": 0, "weak_count": 0, "reviewing_count": 0, "mastered_count": 0,
+        }
         return {
             "enabled": True,
             "path": snapshot.path,
             "confirmed_markdown": snapshot.confirmed_markdown,
             "confirmed_sections": snapshot.confirmed_sections,
             "drafts": [draft.__dict__ for draft in snapshot.drafts],
+            "learning_items": learning_items,
+            "learning_summary": learning_summary,
         }
 
     def approve_memory_draft(self, draft_id: str) -> bool:
@@ -705,6 +762,8 @@ class StudyAgent:
         if not self.long_term_memory_enabled or self.long_term_memory is None:
             return self.get_long_term_memory_status()
         self.long_term_memory.clear()
+        if self.learning_memory is not None:
+            self.learning_memory.clear()
         return self.get_long_term_memory_status()
 
     def _build_user_content(self, text: str, attachments: list[dict] | None = None):
@@ -904,11 +963,23 @@ class StudyAgent:
         ):
             return
 
+        if self.learning_memory is not None:
+            for signal in detect_learning_signals(question):
+                try:
+                    self.learning_memory.record_result(
+                        signal["topic"],
+                        outcome=signal["outcome"],
+                        note=signal.get("note", ""),
+                    )
+                except Exception as e:
+                    logger.warning("记录对话学习信号失败: %s", e)
+
         # 每次现读 max_tokens，因为外部可能在测试或运行期内调过该字段。
         extractor = LongTermDraftExtractor(
             self.provider,
             self.long_term_memory,
             max_tokens=self.long_term_memory_draft_max_tokens,
+            learning_memory=self.learning_memory,
         )
         extractor.extract(question, answer)
 

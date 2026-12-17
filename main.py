@@ -50,6 +50,14 @@ def _print_long_term_memory_status(status: dict, print_func=print):
         return
 
     print_func(f"长期记忆文件: {status.get('path')}")
+    learning_items = status.get("learning_items") or []
+    if learning_items:
+        print_func("\n[结构化学习记忆（按薄弱权重排序）]")
+        for item in learning_items:
+            print_func(
+                f"- {item['topic']} [{item.get('mastery_label', item.get('mastery'))}] "
+                f"对 {item['correct_count']} / 错 {item['wrong_count']} / 权重 {item['weight']:.2f}"
+            )
     confirmed = (status.get("confirmed_markdown") or "").strip()
     print_func("\n[已确认记忆]")
     print_func(confirmed or "（暂无已确认长期记忆）")
@@ -181,6 +189,18 @@ def _cmd_memory_off(agent, ctx):
     return True, {}
 
 
+def _cmd_ltm_on(agent, ctx):
+    agent.set_long_term_memory_enabled(True)
+    print("已开启长期学习记忆")
+    return True, {}
+
+
+def _cmd_ltm_off(agent, ctx):
+    agent.set_long_term_memory_enabled(False)
+    print("已关闭长期学习记忆（已保存数据保留，可用于有/无记忆对照）")
+    return True, {}
+
+
 def _cmd_status(agent, ctx):
     _print_runtime_status(agent, ctx["use_rag"])
     return True, {}
@@ -206,6 +226,8 @@ _SIMPLE_COMMANDS = {
     "/rerank-off": _cmd_rerank_off,
     "/memory-on": _cmd_memory_on,
     "/memory-off": _cmd_memory_off,
+    "/ltm-on": _cmd_ltm_on,
+    "/ltm-off": _cmd_ltm_off,
     "/status": _cmd_status,
     "/help": _cmd_help,
     "/?": _cmd_help,
@@ -222,6 +244,7 @@ def _print_help():
     print("  /blindspot-strict   - 低相关度时严格未命中策略")
     print("  /rerank-on | /rerank-off - 开关 LLM 重排")
     print("  /memory-on | /memory-off - 开关连续对话，关闭时清除本次会话上下文")
+    print("  /ltm-on | /ltm-off - 开关长期学习记忆（便于对照有/无记忆效果）")
     print("  /memory - 查看长期 memory 与待确认草稿")
     print("  /memory-approve <id> - 确认长期 memory 草稿")
     print("  /memory-discard <id> - 丢弃长期 memory 草稿")

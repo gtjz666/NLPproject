@@ -16,11 +16,26 @@ const thresholdNumber = document.getElementById("thresholdNumber");
 const thresholdHint = document.getElementById("thresholdHint");
 const rerankToggle = document.getElementById("rerankToggle");
 const memoryToggle = document.getElementById("memoryToggle");
+const longTermMemoryToggle = document.getElementById("longTermMemoryToggle");
 const memoryPanel = document.getElementById("memoryPanel");
 const clearMemoryButton = document.getElementById("clearMemoryButton");
 const memoryStatus = document.getElementById("memoryStatus");
 const memoryContent = document.getElementById("memoryContent");
 const memoryDraftList = document.getElementById("memoryDraftList");
+const learningItemList = document.getElementById("learningItemList");
+const statWeakCount = document.getElementById("statWeakCount");
+const statReviewingCount = document.getElementById("statReviewingCount");
+const statMasteredCount = document.getElementById("statMasteredCount");
+const addLearningItemForm = document.getElementById("addLearningItemForm");
+const newTopicInput = document.getElementById("newTopicInput");
+const newTopicOutcome = document.getElementById("newTopicOutcome");
+const newTopicNote = document.getElementById("newTopicNote");
+const reviewWeakButton = document.getElementById("reviewWeakButton");
+const topbarAssistantTitle = document.getElementById("topbarAssistantTitle");
+const topbarRagBadge = document.getElementById("topbarRagBadge");
+const topbarLtmBadge = document.getElementById("topbarLtmBadge");
+const topbarWeakBadge = document.getElementById("topbarWeakBadge");
+const composerStatus = document.getElementById("composerStatus");
 const assistantSelect = document.getElementById("assistantSelect");
 const assistantNameForm = document.getElementById("assistantNameForm");
 const assistantName = document.getElementById("assistantName");
@@ -81,6 +96,12 @@ function setBusy(isBusy) {
   sendButton.disabled = isBusy || !canChat;
   messageInput.disabled = isBusy || !canChat;
   chatImageButton.disabled = isBusy || !canChat;
+  if (reviewWeakButton) {
+    reviewWeakButton.disabled = isBusy || !canChat;
+  }
+  if (composerStatus) {
+    composerStatus.textContent = isBusy ? "正在检索与生成回答…" : "";
+  }
 }
 
 function clearEmptyState() {
@@ -422,7 +443,7 @@ function renderStatus(data) {
     lines.push(runtime.memory_enabled
       ? `连续对话：${runtime.history_turns}/${runtime.history_limit} 轮${runtime.has_memory_summary ? "，含较早对话的压缩上下文" : ""}`
       : "连续对话：关");
-    lines.push(`长期记忆: ${runtime.long_term_memory_enabled ? "on" : "off"} / 草稿 ${runtime.long_term_memory_draft_count || 0}`);
+    lines.push(`长期记忆: ${runtime.long_term_memory_enabled ? "on" : "off"} / 知识点 ${runtime.learning_memory_count || 0} / 草稿 ${runtime.long_term_memory_draft_count || 0}`);
   }
   if (last) {
     const degraded = last.rerank_degraded ? " / 重排降级" : "";
@@ -432,12 +453,33 @@ function renderStatus(data) {
   }
   statusText.textContent = lines.join("\n");
 
+  if (topbarAssistantTitle && assistantSelect.selectedOptions[0]) {
+    topbarAssistantTitle.textContent = assistantSelect.selectedOptions[0].textContent;
+  }
+  if (topbarRagBadge) {
+    topbarRagBadge.textContent = ragToggle.checked ? "RAG 开启" : "RAG 关闭";
+    topbarRagBadge.className = ragToggle.checked ? "badge accent" : "badge";
+  }
+  if (topbarLtmBadge && runtime) {
+    const ltmOn = Boolean(runtime.long_term_memory_enabled);
+    topbarLtmBadge.textContent = ltmOn ? "长期记忆开启" : "长期记忆关闭（对照模式）";
+    topbarLtmBadge.className = ltmOn ? "badge ok" : "badge warn";
+  }
+  if (topbarWeakBadge && runtime) {
+    const weakCount = Number(runtime.learning_memory_weak_count || 0);
+    topbarWeakBadge.textContent = `薄弱项 ${weakCount}`;
+    topbarWeakBadge.className = weakCount > 0 ? "badge danger" : "badge";
+  }
+
   syncingControls = true;
   if (runtime) {
     advisoryMode.checked = runtime.low_confidence_mode === "advisory";
     strictMode.checked = runtime.low_confidence_mode === "strict";
     rerankToggle.checked = Boolean(runtime.rerank_enabled);
     memoryToggle.checked = Boolean(runtime.memory_enabled);
+    if (longTermMemoryToggle) {
+      longTermMemoryToggle.checked = Boolean(runtime.long_term_memory_enabled);
+    }
     // 用户正在拖动或刚改完数字框时不要把后端值刷回来覆盖输入。
     const isInteractingWithThreshold =
       pendingThresholdValue !== null
@@ -455,6 +497,9 @@ function renderStatus(data) {
   strictMode.disabled = !canChat;
   rerankToggle.disabled = !canChat;
   memoryToggle.disabled = !canChat;
+  if (longTermMemoryToggle) {
+    longTermMemoryToggle.disabled = !canChat;
+  }
   thresholdSlider.disabled = !canChat;
   thresholdNumber.disabled = !canChat;
   syncingControls = false;
@@ -552,16 +597,169 @@ function renderJobStatus(status, messages = [], error = null) {
   jobStatus.scrollTop = jobStatus.scrollHeight;
 }
 
+function renderLearningItems(items, summary) {
+  const stats = summary || {total: 0, weak_count: 0, reviewing_count: 0, mastered_count: 0};
+  if (statWeakCount) statWeakCount.textContent = String(stats.weak_count || 0);
+  if (statReviewingCount) statReviewingCount.textContent = String(stats.reviewing_count || 0);
+  if (statMasteredCount) statMasteredCount.textContent = String(stats.mastered_count || 0);
+  if (!learningItemList) return;
+
+  learningItemList.innerHTML = "";
+  if (!items || !items.length) {
+    learningItemList.textContent = "暂无结构化知识点记录，可在上方手动打卡，或在对话中反馈“XX我还不会 / 已掌握”。";
+    return;
+  }
+
+  for (const item of items) {
+    const mastery = item.mastery || "reviewing";
+    const card = document.createElement("div");
+    card.className = `learning-card ${mastery}`;
+
+    const head = document.createElement("div");
+    head.className = "learning-card-head";
+    const topic = document.createElement("div");
+    topic.className = "learning-topic";
+    topic.textContent = item.topic;
+    const badge = document.createElement("span");
+    badge.className = `badge ${mastery === "weak" ? "danger" : (mastery === "mastered" ? "ok" : "warn")}`;
+    badge.textContent = `${item.mastery_label || mastery} · ${(Number(item.weight || 0) * 100).toFixed(0)}%`;
+    head.append(topic, badge);
+
+    const track = document.createElement("div");
+    track.className = "weight-track";
+    const fill = document.createElement("div");
+    fill.className = `weight-fill ${mastery}`;
+    fill.style.width = `${Math.max(8, Math.min(100, Math.round(Number(item.weight || 0) * 100)))}%`;
+    track.append(fill);
+
+    const meta = document.createElement("div");
+    meta.className = "learning-meta";
+    const datePart = item.last_reviewed_at ? String(item.last_reviewed_at).slice(0, 10) : "未复习";
+    meta.textContent = `对 ${item.correct_count || 0} 次 · 错 ${item.wrong_count || 0} 次 · 权重 ${Number(item.weight || 0).toFixed(2)} · ${datePart}`;
+
+    card.append(head, track, meta);
+
+    if (item.note) {
+      const note = document.createElement("div");
+      note.className = "learning-note";
+      note.textContent = item.note;
+      card.append(note);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "learning-actions";
+
+    const correctBtn = document.createElement("button");
+    correctBtn.className = "secondary-button compact-button";
+    correctBtn.type = "button";
+    correctBtn.textContent = "✓ 对 +1";
+    correctBtn.addEventListener("click", () => reviewLearningItem(item.id, "correct"));
+
+    const wrongBtn = document.createElement("button");
+    wrongBtn.className = "secondary-button compact-button";
+    wrongBtn.type = "button";
+    wrongBtn.textContent = "✗ 错 +1";
+    wrongBtn.addEventListener("click", () => reviewLearningItem(item.id, "wrong"));
+
+    const editBtn = document.createElement("button");
+    editBtn.className = "secondary-button compact-button";
+    editBtn.type = "button";
+    editBtn.textContent = "✎ 纠错";
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "icon-button";
+    delBtn.type = "button";
+    delBtn.title = "删除该条记忆";
+    delBtn.textContent = "×";
+    delBtn.addEventListener("click", () => deleteLearningItem(item.id));
+
+    actions.append(correctBtn, wrongBtn, editBtn, delBtn);
+    card.append(actions);
+
+    // 内联记忆纠错表单（支持修正掌握状态、对错次数与备注）
+    const editBox = document.createElement("form");
+    editBox.className = "learning-edit-box";
+    editBox.hidden = true;
+
+    const editMastery = document.createElement("select");
+    editMastery.className = "dark-select";
+    for (const [val, label] of [["weak", "薄弱（优先复习）"], ["reviewing", "复习中"], ["mastered", "已掌握"]]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      if (val === mastery) opt.selected = true;
+      editMastery.append(opt);
+    }
+
+    const countsRow = document.createElement("div");
+    countsRow.className = "button-row";
+    const editCorrect = document.createElement("input");
+    editCorrect.className = "dark-input";
+    editCorrect.type = "number";
+    editCorrect.min = "0";
+    editCorrect.value = String(item.correct_count || 0);
+    editCorrect.title = "答对次数";
+    const editWrong = document.createElement("input");
+    editWrong.className = "dark-input";
+    editWrong.type = "number";
+    editWrong.min = "0";
+    editWrong.value = String(item.wrong_count || 0);
+    editWrong.title = "答错次数";
+    countsRow.append(editCorrect, editWrong);
+
+    const editNote = document.createElement("input");
+    editNote.className = "dark-input";
+    editNote.type = "text";
+    editNote.maxLength = 200;
+    editNote.value = item.note || "";
+    editNote.placeholder = "纠错备注";
+
+    const editActions = document.createElement("div");
+    editActions.className = "button-row";
+    const saveEdit = document.createElement("button");
+    saveEdit.className = "primary-button compact-button";
+    saveEdit.type = "submit";
+    saveEdit.textContent = "保存纠错";
+    const cancelEdit = document.createElement("button");
+    cancelEdit.className = "secondary-button compact-button";
+    cancelEdit.type = "button";
+    cancelEdit.textContent = "取消";
+    cancelEdit.addEventListener("click", () => { editBox.hidden = true; });
+    editActions.append(saveEdit, cancelEdit);
+
+    editBox.append(editMastery, countsRow, editNote, editActions);
+    editBox.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await correctLearningItem(item.id, {
+        mastery: editMastery.value,
+        correct_count: Number(editCorrect.value || 0),
+        wrong_count: Number(editWrong.value || 0),
+        note: editNote.value.trim(),
+      });
+    });
+
+    editBtn.addEventListener("click", () => {
+      editBox.hidden = !editBox.hidden;
+    });
+
+    card.append(editBox);
+    learningItemList.append(card);
+  }
+}
+
 function renderMemory(data) {
   if (!data.enabled) {
-    memoryStatus.textContent = "长期 memory 未启用";
-    memoryContent.textContent = "（长期 memory 未启用）";
-    memoryDraftList.textContent = "（无草稿）";
+    memoryStatus.textContent = "长期记忆已关闭（对照模式：已存数据保留，重新开启即恢复注入）";
+    memoryContent.textContent = "（长期记忆已关闭）";
+    memoryDraftList.textContent = "（长期记忆已关闭）";
+    renderLearningItems([], {total: 0, weak_count: 0, reviewing_count: 0, mastered_count: 0});
     return;
   }
 
   const drafts = data.drafts || [];
-  memoryStatus.textContent = `${data.path || "memory.md"}\n待确认草稿: ${drafts.length}`;
+  const learningItems = data.learning_items || [];
+  renderLearningItems(learningItems, data.learning_summary);
+  memoryStatus.textContent = `知识点记录: ${learningItems.length} 条 · 待确认草稿: ${drafts.length} 条`;
   memoryContent.textContent = data.confirmed_markdown || "（暂无已确认长期记忆）";
 
   memoryDraftList.innerHTML = "";
@@ -608,6 +806,68 @@ function renderMemory(data) {
     item.appendChild(body);
     item.appendChild(actions);
     memoryDraftList.appendChild(item);
+  }
+}
+
+async function addLearningItem(event) {
+  event.preventDefault();
+  const topic = newTopicInput ? newTopicInput.value.trim() : "";
+  if (!topic) return;
+  const outcome = newTopicOutcome ? newTopicOutcome.value : "wrong";
+  const note = newTopicNote ? newTopicNote.value.trim() : "";
+  memoryStatus.textContent = "正在记录知识点...";
+  try {
+    const data = await fetchJson("/api/memory/items", {
+      method: "POST",
+      body: JSON.stringify({topic, outcome, note}),
+    });
+    if (newTopicInput) newTopicInput.value = "";
+    if (newTopicNote) newTopicNote.value = "";
+    renderMemory(data.memory);
+    await loadStatus();
+  } catch (error) {
+    memoryStatus.textContent = error.message;
+  }
+}
+
+async function reviewLearningItem(itemId, outcome) {
+  memoryStatus.textContent = "正在更新复习记录...";
+  try {
+    const data = await fetchJson(`/api/memory/items/${encodeURIComponent(itemId)}/review`, {
+      method: "POST",
+      body: JSON.stringify({outcome}),
+    });
+    renderMemory(data.memory);
+    await loadStatus();
+  } catch (error) {
+    memoryStatus.textContent = error.message;
+  }
+}
+
+async function correctLearningItem(itemId, payload) {
+  memoryStatus.textContent = "正在保存记忆纠错...";
+  try {
+    const data = await fetchJson(`/api/memory/items/${encodeURIComponent(itemId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    renderMemory(data.memory);
+    await loadStatus();
+  } catch (error) {
+    memoryStatus.textContent = error.message;
+  }
+}
+
+async function deleteLearningItem(itemId) {
+  memoryStatus.textContent = "正在删除记录...";
+  try {
+    const data = await fetchJson(`/api/memory/items/${encodeURIComponent(itemId)}`, {
+      method: "DELETE",
+    });
+    renderMemory(data.memory);
+    await loadStatus();
+  } catch (error) {
+    memoryStatus.textContent = error.message;
   }
 }
 
@@ -937,6 +1197,33 @@ advisoryMode.addEventListener("change", () => updateSessionSettings({low_confide
 strictMode.addEventListener("change", () => updateSessionSettings({low_confidence_mode: "strict"}));
 rerankToggle.addEventListener("change", () => updateSessionSettings({rerank_enabled: rerankToggle.checked}));
 memoryToggle.addEventListener("change", () => updateSessionSettings({memory_enabled: memoryToggle.checked}));
+if (longTermMemoryToggle) {
+  longTermMemoryToggle.addEventListener("change", async () => {
+    await updateSessionSettings({long_term_memory_enabled: longTermMemoryToggle.checked});
+    await loadMemory();
+  });
+}
+if (addLearningItemForm) {
+  addLearningItemForm.addEventListener("submit", addLearningItem);
+}
+if (reviewWeakButton) {
+  reviewWeakButton.addEventListener("click", () => {
+    if (!canChat || sendButton.disabled) return;
+    sendMessage("请根据我的学习记忆，优先挑选最薄弱的知识点出两道复习题，并在我回答前先给出简要复习提示。");
+  });
+}
+document.querySelectorAll(".prompt-chip[data-prompt]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const prompt = button.getAttribute("data-prompt");
+    if (!prompt) return;
+    messageInput.value = prompt;
+    messageInput.focus();
+  });
+});
+messageInput.addEventListener("input", () => {
+  messageInput.style.height = "auto";
+  messageInput.style.height = `${Math.min(messageInput.scrollHeight, 180)}px`;
+});
 
 thresholdSlider.addEventListener("input", () => {
   if (syncingControls) return;
@@ -980,3 +1267,4 @@ fullBuildButton.addEventListener("click", () => startBuild(true));
 refreshKbControls();
 loadKbFiles();
 loadStatus();
+loadMemory();

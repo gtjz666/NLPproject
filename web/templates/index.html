@@ -3,37 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RAG 学习助手</title>
+  <title>RAG 学习助手 · 智能课程工作台</title>
   <link rel="stylesheet" href="/static/vendor/katex/katex.min.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/static/styles.css?v={{ asset_version }}">
 </head>
 <body>
   <div class="app-shell">
+    <!-- 左侧栏：导航、助手切换、知识库与检索策略 -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-title">RAG 学习助手</div>
-        <div class="brand-subtitle">本地知识库问答</div>
-        <a href="/setup">连接 DeepSeek</a>
-        <a class="library-entry" href="/library">图书馆助手</a>
+        <div class="brand-head">
+          <span class="brand-mark" aria-hidden="true">AI</span>
+          <div>
+            <div class="brand-title">RAG 学习助手</div>
+            <div class="brand-subtitle">课程答疑 · 记忆复习 · Agent</div>
+          </div>
+        </div>
+        <nav class="nav-pills" aria-label="功能切换">
+          <a class="nav-pill active" href="/">学习助手</a>
+          <a class="nav-pill library-entry" href="/library">图书馆助手</a>
+          <a class="nav-pill" href="/setup">连接 DeepSeek</a>
+        </nav>
       </div>
 
       <section class="panel assistant-panel">
-        <label class="panel-title" for="assistantSelect">学习助手</label>
+        <label class="panel-title" for="assistantSelect">当前课程助手</label>
         <select id="assistantSelect" class="sidebar-field">
           {% for id, name in assistants.items() %}
           <option value="{{ id }}"{% if id == assistant_id %} selected{% endif %}>{{ name }}</option>
           {% endfor %}
         </select>
         <div class="button-row">
-          <button id="newAssistantButton" class="secondary-button" type="button">新建助手</button>
-          <button id="renameAssistantButton" class="secondary-button" type="button">重命名</button>
+          <button id="newAssistantButton" class="secondary-button compact-button" type="button">+ 新建助手</button>
+          <button id="renameAssistantButton" class="secondary-button compact-button" type="button">重命名</button>
         </div>
         <form id="assistantNameForm" hidden>
-          <label for="assistantName">助手名称</label>
+          <label class="field-label" for="assistantName">助手名称</label>
           <input id="assistantName" class="sidebar-field" type="text" maxlength="40" required>
-          <div class="button-row">
-            <button id="saveAssistantButton" class="secondary-button" type="submit">保存</button>
-            <button id="cancelAssistantButton" class="secondary-button" type="button">取消</button>
+          <div class="button-row" style="margin-top:8px">
+            <button id="saveAssistantButton" class="primary-button compact-button" type="submit">保存</button>
+            <button id="cancelAssistantButton" class="secondary-button compact-button" type="button">取消</button>
           </div>
           <div id="assistantError" class="error-list" role="alert"></div>
         </form>
@@ -41,38 +50,32 @@
 
       <details id="knowledgePanel" class="panel collapsible-panel" open>
         <summary class="panel-summary">
-          <span>知识库</span>
+          <span>课程知识库</span>
           <span class="summary-icon" aria-hidden="true">›</span>
         </summary>
         <div class="knowledge-tools">
           <input id="kbFileInput" class="file-input" type="file" multiple accept=".pdf,.txt,.docx">
-          <label for="kbUploadMode">上传方式</label>
+          <label class="field-label" for="kbUploadMode">上传方式</label>
           <select id="kbUploadMode" class="sidebar-field">
             <option value="append">追加资料（同名覆盖）</option>
             <option value="replace">替换此助手全部资料</option>
           </select>
-          <button id="uploadFilesButton" class="secondary-button" type="button">上传并建库</button>
+          <button id="uploadFilesButton" class="primary-button compact-button" type="button">上传并建库</button>
         </div>
         <div id="fileList" class="file-list">加载资料列表...</div>
-        <label class="switch-row">
+        <label class="switch-row subtle-switch">
           <input id="extractFiguresToggle" type="checkbox">
-          <span>构建时抽取图表（需配置 mimo / OpenAI 兼容 VLM）</span>
+          <span>构建时抽取图表（需配置 VLM）</span>
         </label>
         <div class="button-row">
-          <button id="incrementalBuildButton" class="secondary-button" type="button">增量构建</button>
-          <button id="fullBuildButton" class="secondary-button" type="button">全量重建</button>
+          <button id="incrementalBuildButton" class="secondary-button compact-button" type="button">增量构建</button>
+          <button id="fullBuildButton" class="secondary-button compact-button" type="button">全量重建</button>
         </div>
         <div id="jobStatus" class="job-status" aria-live="polite"></div>
       </details>
 
       <section class="panel">
-        <div class="panel-title">状态</div>
-        <div id="statusText" class="status-text">加载中...</div>
-        <div id="statusErrors" class="error-list"></div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-title">会话</div>
+        <div class="panel-title">会话与检索</div>
         <label class="switch-row">
           <input id="ragToggle" type="checkbox" checked>
           <span>启用 RAG</span>
@@ -81,7 +84,15 @@
           <input id="memoryToggle" type="checkbox" disabled>
           <span>连续对话</span>
         </label>
-        <button id="resetButton" class="secondary-button" type="button">重置对话</button>
+        <label class="switch-row" title="开启时注入学习薄弱点与长期记忆；关闭可用于对比无记忆效果（不会删除已存数据）。">
+          <input id="longTermMemoryToggle" type="checkbox" checked>
+          <span>长期学习记忆（对照开关）</span>
+        </label>
+        <label class="switch-row">
+          <input id="rerankToggle" type="checkbox">
+          <span>LLM 重排</span>
+        </label>
+        <button id="resetButton" class="secondary-button compact-button" type="button">重置对话</button>
       </section>
 
       <section class="panel">
@@ -108,45 +119,125 @@
         </div>
       </section>
 
-      <section class="panel">
-        <div class="panel-title">检索增强</div>
-        <label class="switch-row">
-          <input id="rerankToggle" type="checkbox">
-          <span>LLM 重排</span>
-        </label>
-      </section>
-
-      <details id="memoryPanel" class="panel collapsible-panel">
+      <details class="panel collapsible-panel">
         <summary class="panel-summary">
-          <span>记忆</span>
+          <span>运行状态</span>
           <span class="summary-icon" aria-hidden="true">›</span>
         </summary>
-        <button id="clearMemoryButton" class="secondary-button danger-button" type="button">清空 memory</button>
-        <div id="memoryStatus" class="memory-status" aria-live="polite"></div>
-        <div class="memory-section-title">已确认记忆</div>
-        <div id="memoryContent" class="memory-content">展开后加载长期记忆...</div>
-        <div class="memory-section-title">待确认草稿</div>
-        <div id="memoryDraftList" class="memory-draft-list">展开后加载草稿...</div>
+        <div id="statusText" class="status-text">加载中...</div>
+        <div id="statusErrors" class="error-list"></div>
       </details>
-
     </aside>
 
+    <!-- 中央主对话舞台 -->
     <main class="chat-pane">
+      <header class="chat-topbar">
+        <div class="topbar-left">
+          <span class="topbar-title" id="topbarAssistantTitle">课程问答与个性化复习</span>
+          <div class="topbar-badges">
+            <span id="topbarRagBadge" class="badge accent">RAG 开启</span>
+            <span id="topbarLtmBadge" class="badge ok">长期记忆开启</span>
+            <span id="topbarWeakBadge" class="badge">薄弱项 0</span>
+          </div>
+        </div>
+        <button id="reviewWeakButton" class="primary-button compact-button" type="button">优先复习薄弱项</button>
+      </header>
+
       <div id="messages" class="messages">
         <div class="empty-state">
-          <div class="empty-title">开始提问</div>
-          <div class="empty-subtitle">简洁模式，专注回答和检索状态。</div>
+          <div class="empty-icon" aria-hidden="true">✦</div>
+          <div class="empty-title">开始课程答疑或个性化复习</div>
+          <div class="empty-subtitle">
+            支持基于课程讲义的带出处 RAG 问答、跨会话薄弱点量化记忆与记忆纠错。你可以直接提问，或点击下方场景快速体验：
+          </div>
+          <div class="quick-prompts">
+            <button class="prompt-chip" type="button" data-prompt="请根据我的学习记忆，优先针对最薄弱的知识点给我出两道复习题。">
+              <span class="prompt-chip-tag">薄弱项优先复习</span>
+              根据当前薄弱权重出针对性复习题
+            </button>
+            <button class="prompt-chip" type="button" data-prompt="帮我安排今天的复习计划，重点说明哪些知识点需要优先巩固。">
+              <span class="prompt-chip-tag">有/无记忆对比</span>
+              切换左侧“长期学习记忆”开关对比回答差异
+            </button>
+            <button class="prompt-chip" type="button" data-prompt="请结合课程资料解释核心概念，并标注出自哪一页。">
+              <span class="prompt-chip-tag">RAG 出处溯源</span>
+              检索本地课件并附带精确页码引用
+            </button>
+          </div>
         </div>
       </div>
 
-      <form id="chatForm" class="composer">
-        <div id="chatImageList" class="chat-image-list"></div>
-        <input id="chatImageInput" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden>
-        <button id="chatImageButton" class="secondary-button attach-button" type="button">图片</button>
-        <textarea id="messageInput" rows="1" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea>
-        <button id="sendButton" type="submit">发送</button>
-      </form>
+      <div class="composer-wrap">
+        <form id="chatForm" class="composer">
+          <div id="chatImageList" class="chat-image-list"></div>
+          <input id="chatImageInput" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden>
+          <button id="chatImageButton" class="secondary-button attach-button compact-button" type="button" title="上传单轮图片">图片</button>
+          <textarea id="messageInput" rows="1" placeholder="输入课程问题、作答反馈，或说“系统误记我掌握了 XX，其实我还不会”..."></textarea>
+          <button id="sendButton" type="submit">发送</button>
+        </form>
+        <div class="composer-hint">
+          <span>Enter 发送 · Shift+Enter 换行 · 支持 Markdown 与 LaTeX 公式</span>
+          <span id="composerStatus"></span>
+        </div>
+      </div>
     </main>
+
+    <!-- 右侧独立学习记忆工作台 -->
+    <aside class="memory-rail">
+      <details id="memoryPanel" class="panel collapsible-panel" open>
+        <summary class="panel-summary">
+          <span>学习记忆工作台</span>
+          <span class="summary-icon" aria-hidden="true">›</span>
+        </summary>
+
+        <div class="memory-stats-grid" aria-label="学习状态概览">
+          <div class="stat-card">
+            <div id="statWeakCount" class="stat-value weak">0</div>
+            <div class="stat-label">薄弱项</div>
+          </div>
+          <div class="stat-card">
+            <div id="statReviewingCount" class="stat-value reviewing">0</div>
+            <div class="stat-label">复习中</div>
+          </div>
+          <div class="stat-card">
+            <div id="statMasteredCount" class="stat-value mastered">0</div>
+            <div class="stat-label">已掌握</div>
+          </div>
+        </div>
+
+        <form id="addLearningItemForm" class="memory-add-form">
+          <div class="panel-title">新增 / 打卡知识点</div>
+          <input id="newTopicInput" class="dark-input" type="text" maxlength="60" placeholder="知识点，如：循环队列队满判断" required>
+          <div class="button-row">
+            <select id="newTopicOutcome" class="dark-select">
+              <option value="wrong">标记薄弱（错 +1）</option>
+              <option value="reviewing">复习中</option>
+              <option value="mastered">已掌握</option>
+            </select>
+            <button id="addTopicButton" class="primary-button compact-button" type="submit">记录</button>
+          </div>
+          <input id="newTopicNote" class="dark-input" type="text" maxlength="200" placeholder="易错点备注（可选）">
+        </form>
+
+        <div class="memory-section-title">知识点掌握度（按复习权重降序 · 支持一键纠错）</div>
+        <div id="learningItemList" class="learning-item-list">加载学习记忆...</div>
+
+        <div class="memory-status" id="memoryStatus" aria-live="polite"></div>
+
+        <details class="panel collapsible-panel" style="padding:10px;background:var(--bg-input)">
+          <summary class="panel-summary" style="font-size:12px">
+            <span>学习档案与待确认草稿 (memory.md)</span>
+            <span class="summary-icon" aria-hidden="true">›</span>
+          </summary>
+          <div class="memory-section-title">已确认记忆</div>
+          <div id="memoryContent" class="memory-content">加载中...</div>
+          <div class="memory-section-title">待确认草稿</div>
+          <div id="memoryDraftList" class="memory-draft-list">加载中...</div>
+        </details>
+
+        <button id="clearMemoryButton" class="secondary-button danger-button compact-button" type="button">清空 memory</button>
+      </details>
+    </aside>
   </div>
   <script src="/static/vendor/marked/marked.min.js?v={{ asset_version }}"></script>
   <script src="/static/vendor/dompurify/purify.min.js?v={{ asset_version }}"></script>
